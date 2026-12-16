@@ -12,7 +12,7 @@ module Authly
     SLOW_DOWN_STEP = 5
 
     @user_id : String? = nil
-    # The scope approved for the device, read before redemption deletes the authorization.
+    # The scope approved for the device, kept from the authorization that redemption deletes.
     @granted_scope : String? = nil
 
     def authorized? : Bool
@@ -20,17 +20,20 @@ module Authly
       true
     end
 
-    # The scope the owner approved at the verification page. It is cached because the grant reads it once
-    # before redemption (to validate it) and once after, when the authorization is gone.
+    # The scope the owner approved at the verification page; nil until the device code is redeemed, so nothing
+    # is learned from a code that is another client's, expired or still pending.
     def granted_scope : String?
-      @granted_scope ||= Authly.config.device_code_store.fetch(@device_code).try(&.scope)
-    rescue
-      nil
+      @granted_scope
     end
 
     # The owner who approved the device, so the token is about them and not about nobody.
     def subject : String?
       @user_id.try { |user_id| owner_subject(user_id) }
+    end
+
+    # The owner as the verification page named them, which is what the owner store is asked about.
+    def id_token_owner : String?
+      @user_id
     end
 
     private def validate!
@@ -44,9 +47,16 @@ module Authly
 
       enforce_interval!(device_data)
       raise Error.authorization_pending unless device_data.verified?
+      raise Error.invalid_scope unless scope_allowed?(device_data.scope)
 
       redeem!
       @user_id = device_data.user_id
+      @granted_scope = device_data.scope
+    end
+
+    # The client's allowed scopes may have shrunk since the device asked.
+    private def scope_allowed?(scope : String) : Bool
+      scope.empty? || Authly.clients.allowed_scopes?(@client_id, scope)
     end
 
     # A device that polls faster than the interval it was given is told to slow down and its interval grows;

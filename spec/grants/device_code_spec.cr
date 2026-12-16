@@ -77,20 +77,10 @@ module Authly
     end
 
     describe "#granted_scope" do
-      it "returns the scope stored on the device authorization" do
+      it "is nil until the device code is redeemed" do
         device_data = DeviceCode.create_device_authorization(client_id, scope)
 
-        DeviceCode.new(client_id, device_data.device_code).granted_scope.should eq scope
-      end
-
-      it "keeps the scope after the device code is deleted" do
-        device_data = DeviceCode.create_device_authorization(client_id, scope)
-        device_code_grant = DeviceCode.new(client_id, device_data.device_code)
-        device_code_grant.granted_scope.should eq scope
-
-        Authly.config.device_code_store.delete(device_data.device_code)
-
-        device_code_grant.granted_scope.should eq scope
+        DeviceCode.new(client_id, device_data.device_code).granted_scope.should be_nil
       end
 
       it "keeps the scope across redemption, which deletes the authorization" do
@@ -100,10 +90,38 @@ module Authly
         Authly.config.device_code_store.update(device_data.device_code, device_data)
         device_code_grant = DeviceCode.new(client_id, device_data.device_code)
 
-        device_code_grant.granted_scope.should eq scope
         device_code_grant.authorized?.should be_true
         Authly.config.device_code_store.fetch(device_data.device_code).should be_nil
         device_code_grant.granted_scope.should eq scope
+      end
+
+      it "answers another client's device code invalid_grant, whatever its scope" do
+        device_data = DeviceCode.create_device_authorization("test_client", "profile")
+        device_data.verified = true
+        device_data.user_id = "test_user"
+        Authly.config.device_code_store.update(device_data.device_code, device_data)
+        device_code_grant = DeviceCode.new(client_id, device_data.device_code)
+
+        expect_raises(Error, ERROR_MSG[:invalid_grant]) { device_code_grant.authorized? }
+        device_code_grant.granted_scope.should be_nil
+      end
+
+      it "answers a pending device code authorization_pending, whatever its scope" do
+        device_data = DeviceCode.create_device_authorization(client_id, "mars")
+        device_code_grant = DeviceCode.new(client_id, device_data.device_code)
+
+        expect_raises(Error, ERROR_MSG[:authorization_pending]) { device_code_grant.authorized? }
+      end
+
+      it "refuses an approved scope the client may no longer have, and leaves the approval unspent" do
+        device_data = DeviceCode.create_device_authorization(client_id, "mars")
+        device_data.verified = true
+        device_data.user_id = "test_user"
+        Authly.config.device_code_store.update(device_data.device_code, device_data)
+        device_code_grant = DeviceCode.new(client_id, device_data.device_code)
+
+        expect_raises(Error, ERROR_MSG[:invalid_scope]) { device_code_grant.authorized? }
+        Authly.config.device_code_store.fetch(device_data.device_code).should_not be_nil
       end
     end
 

@@ -235,6 +235,17 @@ module Authly
       body["error"].should eq "invalid_request"
     end
 
+    it "refuses a scope the client may not request, before a user code exists" do
+      form_data = {"client_id" => "1", "scope" => "read mars"}
+      test_ctx = create_test_context("POST", "/device/code", form_data: form_data)
+      DeviceAuthorizationHandler.handle(test_ctx.context)
+
+      test_ctx.context.response.status_code.should eq 400
+      body = JSON.parse(test_ctx.response_body)
+      body["error"].should eq "invalid_scope"
+      body["device_code"]?.should be_nil
+    end
+
     it "uses default scope when not provided" do
       form_data = {"client_id" => "1"}
       test_ctx = create_test_context("POST", "/device/code", form_data: form_data)
