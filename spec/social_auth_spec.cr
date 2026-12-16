@@ -1,35 +1,10 @@
 require "./spec_helper"
+require "./support/social_helpers"
 
-private class MockSocialHttpClient
-  include Authly::Social::HttpClient
-
-  property post_responses = Hash(String, Authly::Social::HttpResponse).new
-  property get_responses = Hash(String, Authly::Social::HttpResponse).new
-  property last_post_params = Hash(String, String).new
-
-  def post_form(
-    url : String,
-    params : Hash(String, String),
-    headers : HTTP::Headers = HTTP::Headers.new,
-  ) : Authly::Social::HttpResponse
-    @last_post_params = params
-    @post_responses[url]? || Authly::Social::HttpResponse.new(404, %({"error":"not_found"}))
-  end
-
-  def get(
-    url : String,
-    headers : HTTP::Headers = HTTP::Headers.new,
-  ) : Authly::Social::HttpResponse
-    @get_responses[url]? || Authly::Social::HttpResponse.new(404, %({"error":"not_found"}))
-  end
-end
+private alias MockSocialHttpClient = SocialSpec::MockHttpClient
 
 private def reset_social_test_config!(mock_http : MockSocialHttpClient)
-  Authly.config.social_providers.clear
-  Authly.config.social_owner_resolver = nil
-  Authly.config.on_social_authenticated = nil
-  Authly.config.social_http_client = mock_http
-  Authly.config.state_store = Authly::InMemoryStateStore.new
+  SocialSpec.reset!(mock_http)
 end
 
 describe "Social Sign-In Authentication" do
@@ -127,18 +102,15 @@ describe "Social Sign-In Authentication" do
       mock_http = MockSocialHttpClient.new
       reset_social_test_config!(mock_http)
 
-      apple_id_token = JWT.encode(
-        {
-          "iss"            => "https://appleid.apple.com",
-          "aud"            => "com.example.app",
-          "sub"            => "apple-user-001",
-          "email"          => "appleuser@privaterelay.appleid.com",
-          "email_verified" => "true",
-          "exp"            => (Time.utc + 10.minutes).to_unix,
-        },
-        "apple-test-secret",
-        JWT::Algorithm::HS256
-      )
+      apple_id_token = SocialSpec::KEY.sign({
+        "iss"            => "https://appleid.apple.com",
+        "aud"            => "com.example.app",
+        "sub"            => "apple-user-001",
+        "email"          => "appleuser@privaterelay.appleid.com",
+        "email_verified" => "true",
+        "exp"            => (Time.utc + 10.minutes).to_unix,
+      })
+      mock_http.get_responses[Authly::Social::Apple::JWKS_URL] = SocialSpec::KEY.jwks
 
       mock_http.post_responses[Authly::Social::Apple::TOKEN_URL] = Authly::Social::HttpResponse.new(
         200,
@@ -196,7 +168,7 @@ describe "Social Sign-In Authentication" do
       ms_profile = ms.exchange_code("ms-code")
       ms_profile.uid.should eq("ms-uid-77")
       ms_profile.email.should eq("bob@contoso.com")
-      ms_profile.email_verified?.should be_true
+      ms_profile.email_verified?.should be_false
 
       discord = Authly::Social::Discord.new(
         client_id: "disc-client",
@@ -307,7 +279,7 @@ describe "Social Sign-In Authentication" do
       query_params["code_challenge"].should_not be_empty
 
       # Step 2: GET /oauth/social/google/callback
-      cb_req = HTTP::Request.new("GET", "/oauth/social/google/callback?code=goog-auth-code&state=#{URI.encode_www_form(state)}")
+      cb_req = HTTP::Request.new("GET", "/oauth/social/google/callback?code=goog-auth-code&state=#{URI.encode_www_form(state)}", headers: SocialSpec.cookies(start_res))
       cb_io = IO::Memory.new
       cb_ctx = HTTP::Server::Context.new(cb_req, HTTP::Server::Response.new(cb_io))
       handler.call(cb_ctx)
@@ -324,7 +296,7 @@ describe "Social Sign-In Authentication" do
       body["id_token"].as_s.should_not be_empty
 
       # Step 3: Replay with the same state token must fail (nonce consumed)
-      replay_req = HTTP::Request.new("GET", "/oauth/social/google/callback?code=goog-auth-code&state=#{URI.encode_www_form(state)}")
+      replay_req = HTTP::Request.new("GET", "/oauth/social/google/callback?code=goog-auth-code&state=#{URI.encode_www_form(state)}", headers: SocialSpec.cookies(start_res))
       replay_io = IO::Memory.new
       replay_ctx = HTTP::Server::Context.new(replay_req, HTTP::Server::Response.new(replay_io))
       handler.call(replay_ctx)
@@ -376,7 +348,7 @@ describe "Social Sign-In Authentication" do
       start_res.status_code.should eq(302)
       state = URI::Params.parse(URI.parse(start_res.headers["Location"]).query || "")["state"]
 
-      cb_req = HTTP::Request.new("GET", "/oauth/social/github/callback?code=gh-code-1&state=#{URI.encode_www_form(state)}")
+      cb_req = HTTP::Request.new("GET", "/oauth/social/github/callback?code=gh-code-1&state=#{URI.encode_www_form(state)}", headers: SocialSpec.cookies(start_res))
       cb_io = IO::Memory.new
       cb_ctx = HTTP::Server::Context.new(cb_req, HTTP::Server::Response.new(cb_io))
       handler.call(cb_ctx)
@@ -430,6 +402,9 @@ describe "Social Sign-In Authentication" do
           email_verified: true,
         }.to_json
       )
+
+      mock_http.get_responses["#{Authly::Social::Google::TOKENINFO_URL}?access_token=goog-token-99"] =
+        Authly::Social::HttpResponse.new(200, {aud: "goog-client"}.to_json)
 
       handler = Authly::Handler.new
 
@@ -502,6 +477,9 @@ describe "Social Sign-In Authentication" do
         200,
         {sub: "unmapped-uid-000", email: "nobody@example.com", email_verified: false}.to_json
       )
+
+      mock_http.get_responses["#{Authly::Social::Google::TOKENINFO_URL}?access_token=some-upstream-token"] =
+        Authly::Social::HttpResponse.new(200, {aud: "goog-client"}.to_json)
 
       expect_raises(Authly::Error, "The user or authorization server denied the request") do
         Authly.access_token(

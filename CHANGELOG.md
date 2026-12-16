@@ -4,6 +4,24 @@
 
 ### Security
 
+- Social sign-in verifies ID tokens. They were only base64-decoded: a made-up token posted to
+  `/oauth/social/:provider/callback` (no `code`) or sent as `id_token` to `grant_type=social` was believed, and with it
+  any email address. The signature is now checked against the provider's published keys (`Social::JwksCache`, RS256 and
+  ES256 only), then issuer, audience, expiry and the flow's `nonce`. Microsoft tokens must come from the configured
+  tenant. **Custom providers: `build_profile` now takes one `Tokens` value and reads identity from `tokens.id_claims`;
+  `decode_jwt_payload` is gone. Override `jwks_uri` and `id_token_issuers` to have ID tokens verified.**
+- `GenericOAuth2` believes an ID token only with `jwks_uri:` and `issuer:`; `GenericOAuth2.discover` reads both from the
+  provider's OpenID Connect discovery document.
+- A provider access token sent as `subject_token` is accepted only when the provider confirms it was issued to this
+  client (Google, Discord). **GitHub, Microsoft and `GenericOAuth2` access tokens are refused: send a `code` or an
+  `id_token`.** A token the user gave another application no longer signs that application's owner in as the user.
+- `Authly::Owners` no longer signs a social identity in as the owner with the same verified email unless
+  `config.social_link_by_verified_email = true`. **Applications that relied on it must set it or link identities in
+  `social_owner_resolver`.** Microsoft reports an email as verified only when the token says so (it used to be verified
+  whenever present).
+- The redirect flow must end in the browser that started it (an `HttpOnly` cookie, `config.social_bind_browser`), which
+  stops a callback URL made for one account from signing someone else in to it. The PKCE verifier is no longer carried
+  in the `state` parameter, where the browser and the provider could read it.
 - `/introspect` and `/revoke` require client authentication (HTTP Basic or `client_id`/`client_secret` in the form,
   RFC 7662 and RFC 7009); without it they answer `401 invalid_client`. A client revokes only its own tokens: another
   client's token is left alone behind the same `200`. **Callers that did not authenticate must now send credentials.**
@@ -15,6 +33,8 @@
 
 ### Fixed
 
+- `shard.yml` declares `ed25519` and requires `jwt ~> 2.1`: with the unpinned `jwt`, a fresh `shards install` resolved
+  jwt 2.1.0, which no longer brings `ed25519`, and Authly did not compile.
 - `/oauth/introspect` and `/oauth/revoke`, the paths the discovery document advertises, are served (only `/introspect`
   and `/revoke` were)
 - Specs: the per-example configuration restore now also copies the client list, so `Authly.config.clients << ...` no

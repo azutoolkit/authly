@@ -6,6 +6,7 @@ module Authly
       AUTHORIZE_URL = "https://discord.com/api/oauth2/authorize"
       TOKEN_URL     = "https://discord.com/api/oauth2/token"
       USERINFO_URL  = "https://discord.com/api/users/@me"
+      TOKENINFO_URL = "https://discord.com/api/oauth2/@me"
 
       def initialize(
         client_id : String,
@@ -29,14 +30,16 @@ module Authly
         USERINFO_URL
       end
 
-      protected def build_profile(
-        access_token : String?,
-        id_token : String?,
-        refresh_token : String?,
-        expires_in : Int64?,
-        extra_params : Hash(String, String),
-      ) : SocialProfile
-        token = access_token.presence
+      # Discord's authorization information names the application an access token was issued to.
+      protected def access_token_issued_to_client?(access_token : String) : Bool
+        info = fetch_userinfo_json(access_token, TOKENINFO_URL)
+        info["application"]?.try(&.as_h?).try(&.["id"]?).try(&.as_s?) == @client_id
+      rescue Error
+        false
+      end
+
+      protected def build_profile(tokens : Tokens) : SocialProfile
+        token = tokens.access_token
         raise Error.invalid_grant unless token
 
         claims = fetch_userinfo_json(token)
@@ -56,10 +59,10 @@ module Authly
           name: global_name,
           nickname: username,
           avatar_url: avatar_url,
-          access_token: access_token,
-          id_token: id_token,
-          refresh_token: refresh_token,
-          expires_in: expires_in,
+          access_token: tokens.access_token,
+          id_token: tokens.id_token,
+          refresh_token: tokens.refresh_token,
+          expires_in: tokens.expires_in,
           raw_attributes: claims,
         )
       end

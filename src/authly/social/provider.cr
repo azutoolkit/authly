@@ -1,8 +1,11 @@
 require "base64"
+require "crypto/subtle"
 require "json"
+require "jwt"
 require "uri"
 require "./social_profile"
 require "./http_client"
+require "./jwks_cache"
 
 module Authly
   module Social
@@ -64,11 +67,24 @@ module Authly
         uri.to_s
       end
 
+      # The provider's signing keys (its `jwks_uri`). nil: the provider issues no ID token this library can
+      # verify, so an ID token from it is never believed.
+      def jwks_uri : String?
+        nil
+      end
+
+      # Whether the callback arrives as a cross-site POST (`response_mode=form_post`).
+      def form_post_callback? : Bool
+        false
+      end
+
+      # *nonce* is the value sent as `nonce` in `authorize_url`; an ID token in the answer must carry it.
       def exchange_code(
         code : String,
         redirect_uri : String? = nil,
         code_verifier : String? = nil,
         extra_params : Hash(String, String) = {} of String => String,
+        nonce : String? = nil,
       ) : SocialProfile
         raise Error.invalid_request if code.empty?
 
@@ -91,47 +107,70 @@ module Authly
         token_data = parse_json_object(response.body)
         raise Error.invalid_grant if token_data.has_key?("error")
 
-        access_token = token_data["access_token"]?.try(&.as_s?)
-        id_token = token_data["id_token"]?.try(&.as_s?)
-        refresh_token = token_data["refresh_token"]?.try(&.as_s?)
-        expires_in = token_data["expires_in"]?.try(&.as_i64?)
-
-        build_profile(
-          access_token: access_token,
+        id_token = token_data["id_token"]?.try(&.as_s?).presence
+        build_profile(Tokens.new(
+          access_token: token_data["access_token"]?.try(&.as_s?).presence,
           id_token: id_token,
-          refresh_token: refresh_token,
-          expires_in: expires_in,
+          id_claims: id_token && jwks_uri ? verify_id_token!(id_token, nonce) : nil,
+          refresh_token: token_data["refresh_token"]?.try(&.as_s?),
+          expires_in: token_data["expires_in"]?.try(&.as_i64?),
           extra_params: extra_params,
-        )
+        ))
       end
 
+      # Signs a user in from a token the caller obtained from the provider itself (a native app's SDK).
+      #
+      # An ID token is verified against the provider's keys, and its `aud` must be this client. An access
+      # token carries no audience, so it is accepted only from a provider that can be asked which client
+      # it was issued to (`access_token_issued_to_client?`): otherwise a token the user gave to any other
+      # application would sign that application's owner in here as the user.
       def verify_token(
         access_token : String? = nil,
         id_token : String? = nil,
         extra_params : Hash(String, String) = {} of String => String,
+        nonce : String? = nil,
       ) : SocialProfile
-        raise Error.invalid_request if access_token.to_s.empty? && id_token.to_s.empty?
-
-        build_profile(
-          access_token: access_token.presence,
-          id_token: id_token.presence,
-          refresh_token: nil,
-          expires_in: nil,
-          extra_params: extra_params,
-        )
+        if jwt = id_token.presence
+          build_profile(Tokens.new(id_token: jwt, id_claims: verify_id_token!(jwt, nonce), extra_params: extra_params))
+        elsif token = access_token.presence
+          raise Error.invalid_grant unless access_token_issued_to_client?(token)
+          build_profile(Tokens.new(access_token: token, extra_params: extra_params))
+        else
+          raise Error.invalid_request
+        end
       end
+
+      # What the provider answered with. `id_claims` are the claims of `id_token` after its signature,
+      # issuer, audience, expiry and nonce were checked; nil when there is no ID token or the provider
+      # has no `jwks_uri`. A provider reads identity from `id_claims`, never from `id_token` itself.
+      record Tokens,
+        access_token : String? = nil,
+        id_token : String? = nil,
+        id_claims : Hash(String, JSON::Any)? = nil,
+        refresh_token : String? = nil,
+        expires_in : Int64? = nil,
+        extra_params : Hash(String, String) = {} of String => String
 
       protected def default_authorize_params : Hash(String, String)
         {} of String => String
       end
 
-      protected abstract def build_profile(
-        access_token : String?,
-        id_token : String?,
-        refresh_token : String?,
-        expires_in : Int64?,
-        extra_params : Hash(String, String),
-      ) : SocialProfile
+      protected abstract def build_profile(tokens : Tokens) : SocialProfile
+
+      # The `iss` values this provider's ID tokens carry.
+      protected def id_token_issuers : Array(String)
+        [] of String
+      end
+
+      protected def valid_issuer?(claims : Hash(String, JSON::Any)) : Bool
+        id_token_issuers.includes?(claims["iss"]?.try(&.as_s?))
+      end
+
+      # Whether the provider confirms *access_token* was issued to this client. false (the default) refuses
+      # access tokens in `verify_token`.
+      protected def access_token_issued_to_client?(access_token : String) : Bool
+        false
+      end
 
       protected def fetch_userinfo_json(access_token : String, url : String = userinfo_endpoint) : Hash(String, JSON::Any)
         headers = HTTP::Headers{
@@ -149,21 +188,39 @@ module Authly
         raise Error.invalid_grant
       end
 
-      protected def decode_jwt_payload(jwt_token : String) : Hash(String, JSON::Any)
-        parts = jwt_token.split('.')
-        raise Error.invalid_grant unless parts.size == 3
-        decoded = String.new(Base64.decode(parts[1]))
-        parse_json_object(decoded)
-      rescue Base64::Error | ArgumentError
+      ID_TOKEN_ALGORITHMS = {
+        "RS256" => {JWT::Algorithm::RS256, "RSA"},
+        "ES256" => {JWT::Algorithm::ES256, "EC"},
+      }
+
+      # The claims of *jwt* once its signature (against the provider's published keys), issuer, audience,
+      # expiry and, when one was sent, nonce are verified. Anything else is `invalid_grant`.
+      protected def verify_id_token!(jwt : String, nonce : String? = nil) : Hash(String, JSON::Any)
+        uri = jwks_uri || raise Error.invalid_grant
+        header = jwt_header(jwt)
+        algorithm, key_type = ID_TOKEN_ALGORITHMS[header["alg"]?.try(&.as_s?)]? || raise Error.invalid_grant
+
+        key = Authly.config.social_jwks_cache.key(uri, header["kid"]?.try(&.as_s?), http_client)
+        raise Error.invalid_grant unless key && key.kty == key_type
+
+        payload, _ = JWT.decode(jwt, key.to_pem, algorithm, verify: true, validate: false)
+        claims = payload.as_h? || raise Error.invalid_grant
+        verify_id_token_claims!(claims, nonce)
+        claims
+      rescue JWT::Error | OpenSSL::Error | ArgumentError | TypeCastError
         raise Error.invalid_grant
       end
 
-      protected def verify_id_token_claims!(
-        claims : Hash(String, JSON::Any),
-        expected_issuers : Array(String),
-      ) : Nil
-        iss = claims["iss"]?.try(&.as_s?) || ""
-        raise Error.invalid_grant unless expected_issuers.includes?(iss)
+      private def jwt_header(jwt : String) : Hash(String, JSON::Any)
+        parts = jwt.split('.')
+        raise Error.invalid_grant unless parts.size == 3
+        parse_json_object(Base64.decode_string(parts[0]))
+      rescue Base64::Error
+        raise Error.invalid_grant
+      end
+
+      private def verify_id_token_claims!(claims : Hash(String, JSON::Any), nonce : String?) : Nil
+        raise Error.invalid_grant unless valid_issuer?(claims)
 
         aud_claim = claims["aud"]?
         aud_matches =
@@ -178,6 +235,11 @@ module Authly
 
         exp = claims["exp"]?.try(&.as_i64?)
         raise Error.invalid_grant if exp.nil? || exp <= Time.utc.to_unix
+
+        if expected = nonce.presence
+          presented = claims["nonce"]?.try(&.as_s?) || ""
+          raise Error.invalid_grant unless Crypto::Subtle.constant_time_compare(expected, presented)
+        end
       end
 
       protected def bool_claim(claims : Hash(String, JSON::Any), key : String) : Bool

@@ -5,6 +5,7 @@ module Authly
     class Apple < Provider
       AUTHORIZE_URL = "https://appleid.apple.com/auth/authorize"
       TOKEN_URL     = "https://appleid.apple.com/auth/token"
+      JWKS_URL      = "https://appleid.apple.com/auth/keys"
       ISSUERS       = ["https://appleid.apple.com"]
 
       def initialize(
@@ -29,28 +30,30 @@ module Authly
         ""
       end
 
+      def jwks_uri : String?
+        JWKS_URL
+      end
+
+      def form_post_callback? : Bool
+        !@scopes.empty?
+      end
+
+      protected def id_token_issuers : Array(String)
+        ISSUERS
+      end
+
       protected def default_authorize_params : Hash(String, String)
         return {} of String => String if @scopes.empty?
         {"response_mode" => "form_post"}
       end
 
-      protected def build_profile(
-        access_token : String?,
-        id_token : String?,
-        refresh_token : String?,
-        expires_in : Int64?,
-        extra_params : Hash(String, String),
-      ) : SocialProfile
-        jwt = id_token.presence
-        raise Error.invalid_grant unless jwt
-
-        claims = decode_jwt_payload(jwt)
-        verify_id_token_claims!(claims, ISSUERS)
+      protected def build_profile(tokens : Tokens) : SocialProfile
+        claims = tokens.id_claims || raise Error.invalid_grant
 
         uid = claims["sub"]?.try(&.as_s?).presence
         raise Error.invalid_grant unless uid
 
-        first_name, last_name, full_name, user_email = parse_apple_user_json(extra_params["user"]?)
+        first_name, last_name, full_name, user_email = parse_apple_user_json(tokens.extra_params["user"]?)
         email = claims["email"]?.try(&.as_s?).presence || user_email
 
         SocialProfile.new(
@@ -61,10 +64,10 @@ module Authly
           name: full_name,
           first_name: first_name,
           last_name: last_name,
-          access_token: access_token,
-          id_token: id_token,
-          refresh_token: refresh_token,
-          expires_in: expires_in,
+          access_token: tokens.access_token,
+          id_token: tokens.id_token,
+          refresh_token: tokens.refresh_token,
+          expires_in: tokens.expires_in,
           raw_attributes: claims,
         )
       end

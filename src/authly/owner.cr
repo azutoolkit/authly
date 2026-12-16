@@ -83,7 +83,7 @@ module Authly
     def resolve_social_owner(profile : SocialProfile) : String?
       matched = find do |owner|
         owner.social_identities[profile.provider]? == profile.uid ||
-          (profile.email_verified? && !profile.email.to_s.empty? &&
+          (Authly.config.social_link_by_verified_email? && profile.email_verified? && !profile.email.to_s.empty? &&
             (owner.email == profile.email || owner.username == profile.email))
       end
       matched.try(&.id)

@@ -1,6 +1,8 @@
 require "base64"
+require "crypto/subtle"
 require "json"
 require "openssl/digest"
+require "openssl/hmac"
 require "random/secure"
 require "uri"
 
@@ -33,13 +35,13 @@ module Authly
       state_nonce = Random::Secure.hex(16)
       Authly.config.state_store.store(state_nonce, Authly.config.social_state_ttl)
 
-      code_verifier = Random::Secure.hex(32)
-      code_challenge = pkce_s256_challenge(code_verifier)
+      # The state travels through the browser and the provider, so it carries nothing secret: the PKCE
+      # verifier and the OpenID Connect nonce are derived from its nonce with the server's key.
+      code_challenge = pkce_s256_challenge(derive("pkce", state_nonce))
 
       claims = {
         "provider"      => provider.name,
         "nonce"         => state_nonce,
-        "code_verifier" => code_verifier,
         "client_id"     => client_id,
         "redirect_uri"  => redirect_uri,
         "scope"         => scope,
@@ -53,9 +55,10 @@ module Authly
         state: signed_state,
         code_challenge: code_challenge,
         code_challenge_method: "S256",
-        nonce: oidc_nonce.presence,
+        nonce: derive("nonce", state_nonce),
       )
 
+      bind_browser(context, provider, state_nonce) if Authly.config.social_bind_browser?
       ResponseHelper.redirect(context, authorize_location)
     rescue e : Error
       ResponseHelper.write(context, e.code, "application/json", {
@@ -76,7 +79,7 @@ module Authly
 
       params = extract_callback_params(context)
       check_upstream_error!(params)
-      claims = verify_callback_state!(params.fetch("state", ""), provider.name)
+      claims = verify_callback_state!(context, params.fetch("state", ""), provider)
       profile = exchange_callback_profile(provider, params, claims)
 
       resolved_owner = SocialGrant.resolve_owner(profile)
@@ -104,13 +107,18 @@ module Authly
       end
     end
 
-    private def self.verify_callback_state!(state_token : String, provider_name : String) : Hash(String, String)
+    private def self.verify_callback_state!(
+      context : HTTP::Server::Context,
+      state_token : String,
+      provider : Social::Provider,
+    ) : Hash(String, String)
       claims = FormToken.verify(SOCIAL_STATE_PURPOSE, state_token)
       raise Error.invalid_state unless claims
-      raise Error.invalid_state unless claims["provider"]? == provider_name
+      raise Error.invalid_state unless claims["provider"]? == provider.name
 
-      state_nonce = claims["nonce"]?
-      raise Error.invalid_state unless state_nonce && Authly.config.state_store.consume(state_nonce)
+      state_nonce = claims["nonce"]? || raise Error.invalid_state
+      raise Error.invalid_state unless started_in_this_browser?(context, provider, state_nonce)
+      raise Error.invalid_state unless Authly.config.state_store.consume(state_nonce)
       claims
     end
 
@@ -121,6 +129,7 @@ module Authly
     ) : SocialProfile
       code = params.fetch("code", "")
       id_token = params["id_token"]?
+      state_nonce = claims["nonce"]
       extra_params = {} of String => String
       if user_json = params["user"]?
         extra_params["user"] = user_json
@@ -129,14 +138,47 @@ module Authly
       if !code.empty?
         provider.exchange_code(
           code: code,
-          code_verifier: claims["code_verifier"]?.presence,
+          code_verifier: derive("pkce", state_nonce),
           extra_params: extra_params,
+          nonce: derive("nonce", state_nonce),
         )
       elsif id_token && !id_token.empty?
-        provider.verify_token(id_token: id_token, extra_params: extra_params)
+        provider.verify_token(id_token: id_token, extra_params: extra_params, nonce: derive("nonce", state_nonce))
       else
         raise Error.invalid_request
       end
+    end
+
+    private def self.derive(purpose : String, state_nonce : String) : String
+      OpenSSL::HMAC.hexdigest(:sha256, Authly.config.secret_key, "authly-social-#{purpose}:#{state_nonce}")
+    end
+
+    private def self.browser_cookie_name(provider : Social::Provider) : String
+      "authly_social_#{provider.name.gsub(/[^A-Za-z0-9]/, "_")}"
+    end
+
+    # Ties the flow to the browser that started it: without this, a callback URL an attacker obtained
+    # for their own account signs a victim who opens it in as the attacker. A provider that answers with
+    # a cross-site POST (`form_post`) needs SameSite=None, which browsers accept only over https.
+    private def self.bind_browser(context : HTTP::Server::Context, provider : Social::Provider, state_nonce : String) : Nil
+      secure = provider.redirect_uri.starts_with?("https://")
+      same_site = provider.form_post_callback? && secure ? HTTP::Cookie::SameSite::None : HTTP::Cookie::SameSite::Lax
+      context.response.cookies << HTTP::Cookie.new(
+        browser_cookie_name(provider), derive("browser", state_nonce),
+        path: "/", max_age: Authly.config.social_state_ttl, http_only: true, secure: secure, samesite: same_site,
+      )
+    end
+
+    private def self.started_in_this_browser?(
+      context : HTTP::Server::Context,
+      provider : Social::Provider,
+      state_nonce : String,
+    ) : Bool
+      return true unless Authly.config.social_bind_browser?
+      name = browser_cookie_name(provider)
+      presented = context.request.cookies[name]?.try(&.value) || ""
+      context.response.cookies << HTTP::Cookie.new(name, "", path: "/", max_age: 0.seconds, http_only: true)
+      Crypto::Subtle.constant_time_compare(derive("browser", state_nonce), presented)
     end
 
     private def self.complete_authentication(
