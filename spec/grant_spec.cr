@@ -2,6 +2,15 @@
 require "./spec_helper"
 
 module Authly
+  # An owner store that knows its owners by username only, and whose `sub` is not the username
+  class UsernameOnlyOwners < Owners
+    def id_token(user_id : String) : Hash(String, String | Int64)
+      raise "unknown owner #{user_id}" unless user_id == "alice"
+      {"user_id" => "alice", "sub" => "42", "email" => "alice@example.com",
+       "iat" => Time.utc.to_unix, "exp" => 1.hour.from_now.to_unix} of String => String | Int64
+    end
+  end
+
   describe Grant do
     client_id = "1"
     client_secret = "secret"
@@ -103,6 +112,59 @@ module Authly
 
       token.client_id.should eq client_id
       token.scope.should eq "read"
+    end
+
+    it "creates an access token with a valid device code grant carrying the approved scope" do
+      device_data = DeviceCode.create_device_authorization(client_id, "read")
+      device_data.verified = true
+      device_data.user_id = username
+      Authly.config.device_code_store.update(device_data.device_code, device_data)
+
+      grant = Grant.new("urn:ietf:params:oauth:grant-type:device_code",
+        client_id: client_id,
+        client_secret: client_secret,
+        device_code: device_data.device_code)
+
+      token = grant.token
+
+      token.client_id.should eq client_id
+      token.scope.should eq "read"
+      Authly.jwt_decode(token.refresh_token.not_nil!).first["scope"].as_s.should eq "read"
+    end
+
+    it "raises error for a device code whose scope the client may not request" do
+      device_data = DeviceCode.create_device_authorization(client_id, "mars")
+      device_data.verified = true
+      device_data.user_id = username
+      Authly.config.device_code_store.update(device_data.device_code, device_data)
+
+      grant = Grant.new("urn:ietf:params:oauth:grant-type:device_code",
+        client_id: client_id,
+        client_secret: client_secret,
+        device_code: device_data.device_code)
+
+      expect_raises(Error, ERROR_MSG[:invalid_scope]) { grant.token }
+    end
+
+    it "asks the owner store for the device grant's ID token by the name that approved the device" do
+      owners = Authly.config.owners
+      Authly.config.owners = UsernameOnlyOwners.new
+      device_data = DeviceCode.create_device_authorization(client_id, "openid read")
+      device_data.verified = true
+      device_data.user_id = "alice"
+      Authly.config.device_code_store.update(device_data.device_code, device_data)
+
+      token = Grant.new("urn:ietf:params:oauth:grant-type:device_code",
+        client_id: client_id,
+        client_secret: client_secret,
+        device_code: device_data.device_code).token
+
+      token.sub.should eq "42"
+      claims = Authly.jwt_decode(token.id_token.not_nil!).first
+      claims["sub"].as_s.should eq "42"
+      claims["email"].as_s.should eq "alice@example.com"
+    ensure
+      Authly.config.owners = owners.not_nil!
     end
 
     it "raises error for unsupported grant type" do

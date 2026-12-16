@@ -24,6 +24,9 @@ module Authly
         return
       end
 
+      # A scope the client may not have is refused here, before anyone is shown a user code for it
+      raise Error.invalid_scope unless Authly.clients.allowed_scopes?(client_id, scope)
+
       # Create device authorization
       device_data = DeviceCode.create_device_authorization(client_id, scope)
 

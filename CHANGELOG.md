@@ -33,6 +33,11 @@
 
 ### Fixed
 
+- Device code tokens carry the scope the device asked for and the owner approved; they were issued with an empty
+  scope. `POST /device/code` answers `400 invalid_scope` for a scope the client may not request (**a client without
+  `read` must now send `scope`**: the default is still `read`), the token endpoint reads the scope only once the device
+  code is known to be this client's, unexpired and approved, and an `openid` device token's ID token is asked of the
+  owner store by the name that approved the device.
 - `shard.yml` declares `ed25519` and requires `jwt ~> 2.1`: with the unpinned `jwt`, a fresh `shards install` resolved
   jwt 2.1.0, which no longer brings `ed25519`, and Authly did not compile.
 - `/oauth/introspect` and `/oauth/revoke`, the paths the discovery document advertises, are served (only `/introspect`

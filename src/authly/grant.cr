@@ -15,6 +15,12 @@ module Authly
       nil
     end
 
+    # The name the owner store knows the subject by, when it is not the subject itself (the device code grant:
+    # the owner who approved the device). `Grant` asks the owner store for the ID token claims with it.
+    def id_token_owner : String?
+      subject
+    end
+
     # The scope a refresh token issued by this grant keeps granting, when it differs from the access token's.
     def refresh_scope : String?
       nil
@@ -152,7 +158,7 @@ module Authly
       elsif sub = @grant_strategy.subject
         payload =
           begin
-            Authly.owners.id_token(sub)
+            Authly.owners.id_token(@grant_strategy.id_token_owner || sub)
           rescue
             {
               "user_id" => sub,
