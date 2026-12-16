@@ -30,27 +30,35 @@ module Authly
         USERINFO_URL
       end
 
-      protected def build_profile(
-        access_token : String?,
-        id_token : String?,
-        refresh_token : String?,
-        expires_in : Int64?,
-        extra_params : Hash(String, String),
-      ) : SocialProfile
-        claims =
-          if token = access_token.presence
-            fetch_userinfo_json(token)
-          elsif jwt = id_token.presence
-            decode_jwt_payload(jwt)
-          else
-            raise Error.invalid_grant
-          end
+      def jwks_uri : String?
+        "https://login.microsoftonline.com/#{@tenant}/discovery/v2.0/keys"
+      end
+
+      MULTI_TENANT = {"common", "organizations", "consumers"}
+      TENANT_ID    = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
+
+      # The issuer names the tenant that signed the user in (`tid`). With a tenant id configured, only that
+      # tenant is accepted; a multi-tenant endpoint or a tenant given by domain accepts the token's own.
+      protected def valid_issuer?(claims : Hash(String, JSON::Any)) : Bool
+        tid = claims["tid"]?.try(&.as_s?).presence
+        return false unless tid && tid.matches?(TENANT_ID)
+        return false if @tenant.matches?(TENANT_ID) && !@tenant.compare(tid, case_insensitive: true).zero?
+        claims["iss"]?.try(&.as_s?) == "https://login.microsoftonline.com/#{tid}/v2.0"
+      end
+
+      protected def build_profile(tokens : Tokens) : SocialProfile
+        claims = tokens.id_claims || begin
+          token = tokens.access_token || raise Error.invalid_grant
+          fetch_userinfo_json(token)
+        end
 
         uid = (claims["sub"]?.try(&.as_s?) || claims["oid"]?.try(&.as_s?) || claims["id"]?.try(&.as_s?)).presence
         raise Error.invalid_grant unless uid
 
         email = (claims["email"]?.try(&.as_s?) || claims["preferred_username"]?.try(&.as_s?)).presence
-        verified = claims.has_key?("email_verified") ? bool_claim(claims, "email_verified") : !email.nil?
+        # Entra ID lets a tenant administrator put any address in `email`: it is verified only when the
+        # token says so, never because it is present.
+        verified = bool_claim(claims, "email_verified")
 
         SocialProfile.new(
           provider: @name,
@@ -61,10 +69,10 @@ module Authly
           first_name: claims["given_name"]?.try(&.as_s?),
           last_name: claims["family_name"]?.try(&.as_s?),
           avatar_url: claims["picture"]?.try(&.as_s?),
-          access_token: access_token,
-          id_token: id_token,
-          refresh_token: refresh_token,
-          expires_in: expires_in,
+          access_token: tokens.access_token,
+          id_token: tokens.id_token,
+          refresh_token: tokens.refresh_token,
+          expires_in: tokens.expires_in,
           raw_attributes: claims,
         )
       end

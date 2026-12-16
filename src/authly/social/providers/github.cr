@@ -30,14 +30,8 @@ module Authly
         USERINFO_URL
       end
 
-      protected def build_profile(
-        access_token : String?,
-        id_token : String?,
-        refresh_token : String?,
-        expires_in : Int64?,
-        extra_params : Hash(String, String),
-      ) : SocialProfile
-        token = access_token.presence
+      protected def build_profile(tokens : Tokens) : SocialProfile
+        token = tokens.access_token
         raise Error.invalid_grant unless token
 
         claims = fetch_userinfo_json(token)
@@ -61,10 +55,10 @@ module Authly
           name: claims["name"]?.try(&.as_s?),
           nickname: claims["login"]?.try(&.as_s?),
           avatar_url: claims["avatar_url"]?.try(&.as_s?),
-          access_token: access_token,
-          id_token: id_token,
-          refresh_token: refresh_token,
-          expires_in: expires_in,
+          access_token: tokens.access_token,
+          id_token: tokens.id_token,
+          refresh_token: tokens.refresh_token,
+          expires_in: tokens.expires_in,
           raw_attributes: claims,
         )
       end

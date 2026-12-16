@@ -10,6 +10,9 @@ targets:
 dependencies:
   jwt:
     github: crystal-community/jwt
+    version: ~> 2.1
+  ed25519:
+    github: spider-gazelle/ed25519
 development_dependencies:
   faker:
     github: askn/faker

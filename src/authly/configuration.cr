@@ -123,6 +123,16 @@ module Authly
     property on_social_authenticated : Proc(HTTP::Server::Context, SocialProfile, String, AccessToken?, Nil)? = nil
     property social_http_client : Social::HttpClient = Social::StdlibHttpClient.new
     property social_state_ttl : Time::Span = 10.minutes
+    # The upstream providers' ID-token signing keys.
+    property social_jwks_cache : Social::JwksCache = Social::JwksCache.new
+    # Whether a social identity with a verified email signs in as the owner that has that email. Off: only an
+    # identity already stored for an owner (`provider` + `uid`) matches, and linking a new one is the
+    # application's decision (`social_owner_resolver`). On, whoever controls that address at any registered
+    # provider controls the account.
+    property? social_link_by_verified_email : Bool = false
+    # Whether the redirect flow must end in the browser that started it (a cookie set at the start is
+    # required at the callback). Off only for callers that follow the redirects without a cookie jar.
+    property? social_bind_browser : Bool = true
 
     def register_social_provider(provider : Social::Provider) : Social::Provider
       @social_providers[provider.name] = provider

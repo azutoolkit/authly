@@ -82,6 +82,23 @@ end
 {% endtab %}
 {% endtabs %}
 
+An OpenID Connect provider is better registered from its discovery document, which also gives Authly the keys to
+verify its ID tokens with:
+
+```crystal
+config.register_social_provider(
+  Authly::Social::GenericOAuth2.discover(
+    name: "corp",
+    issuer: "https://idp.example.com",
+    client_id: ENV["CORP_CLIENT_ID"],
+    client_secret: ENV["CORP_CLIENT_SECRET"],
+    redirect_uri: "https://auth.example.com/oauth/social/corp/callback"
+  )
+)
+```
+
+A `GenericOAuth2` provider built by hand believes an ID token only when it was given `jwks_uri:` and `issuer:`.
+
 ---
 
 ## 2. Map Social Profiles to Local Resource Owners
@@ -125,21 +142,26 @@ end
 {% endtabs %}
 
 {% hint style="warning" %}
-**Fail-Closed Account Linking**: Only auto-link a social account to an existing email address when `profile.email_verified?` is `true`. If `resolve_social_owner` returns `nil`, Authly refuses the login with `403 access_denied`.
+**Fail-Closed Account Linking**: Only auto-link a social account to an existing email address when `profile.email_verified?` is `true`. If `resolve_social_owner` returns `nil`, Authly refuses the login with `403 access_denied`. The built-in `Authly::Owners` matches a stored identity (`provider` + `uid`) only; it matches by verified email when `config.social_link_by_verified_email = true`, which hands the account to whoever controls that address at any provider you register. Microsoft / Entra ID reports an email as verified only when its token carries `email_verified`: a tenant administrator can put any address in `email`.
 {% endhint %}
 
 ---
 
 ## 3. Flow A: Browser Redirect & Callback (`/oauth/social/:provider`)
 
-1. **Direct Sign-In**: Redirect the browser to `GET /oauth/social/google?scope=read+openid`. Upon callback at `/oauth/social/google/callback`, Authly verifies the signed `state` token, consumes its single-use nonce in `state_store`, exchanges the `code` with PKCE `code_verifier`, and returns `200 OK` JSON with an `AccessToken` (or invokes `config.on_social_authenticated` to set your app's session cookie).
+1. **Direct Sign-In**: Redirect the browser to `GET /oauth/social/google?scope=read+openid`. Upon callback at `/oauth/social/google/callback`, Authly verifies the signed `state` token, consumes its single-use nonce in `state_store`, checks that the callback arrived in the browser that started the flow (an `HttpOnly` cookie set at the start; `config.social_bind_browser = false` turns it off for callers without a cookie jar), exchanges the `code` with the PKCE `code_verifier`, verifies an ID token in the answer (signature against the provider's published keys, issuer, audience, expiry and the flow's `nonce`), and returns `200 OK` JSON with an `AccessToken` (or invokes `config.on_social_authenticated` to set your app's session cookie).
 2. **OAuth2 Client Code Flow**: Pass `client_id`, `redirect_uri`, `scope`, and `state` to `GET /oauth/social/google?client_id=my-app&redirect_uri=https://app.example.com/cb&scope=read+openid&state=xyz`. Upon callback, Authly redirects to `https://app.example.com/cb?code=<authly_code>&state=xyz`.
 
 ---
 
 ## 4. Flow B: Token Endpoint Grant Exchange (`POST /oauth/token`)
 
-Mobile apps and SPAs that obtain an authorization `code` or `subject_token` / `id_token` directly from a social SDK can exchange it at `POST /oauth/token`:
+Mobile apps and SPAs that obtain an authorization `code` or `subject_token` / `id_token` directly from a social SDK can exchange it at `POST /oauth/token`.
+
+An `id_token` is verified like one from the redirect flow, and its `aud` must be the `client_id` the provider was
+registered with. A `subject_token` (the provider's access token) names no audience, so it is accepted only from the
+providers Authly can ask which application it was issued to: Google and Discord. From GitHub, Microsoft, Apple and
+`GenericOAuth2` send a `code` or an `id_token` instead.
 
 ```bash
 curl -X POST https://auth.example.com/oauth/token \
