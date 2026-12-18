@@ -38,6 +38,9 @@ jobs:
       - name: Run Code Format
         run: crystal tool format ./src ./spec --check
 
+      - name: The docs pin the version in shard.yml
+        run: crystal run scripts/check_versions.cr
+
       # Built from the shard: the repository used to carry a macOS binary that cannot run here.
       - name: Run Ameba Checks
         run: crystal run lib/ameba/bin/ameba.cr
