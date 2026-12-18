@@ -134,7 +134,7 @@ Step-by-step guides that walk you through building working applications from scr
 ### [How-To Guides](docs/how-to/README.md)
 Practical recipes for configuring production features:
 - **[Implement Custom Clients, Owners & Persistent Redis Stores](docs/how-to/custom-stores-and-models.md)** — Wire `AuthorizableClient`, `AuthorizableOwner`, `TokenStore`, `ChallengeStore`, `StateStore`, and `AttemptLimiter` to SQL and Redis.
-- **[Protect Resource APIs & Mount in Azu](docs/how-to/protect-resource-apis.md)** — Configure `Authly::Handler::Bearer`, `Authly::Handler::RequireScope`, audience validation, CORS preflights, and Azu middleware chains.
+- **[Protect Resource APIs & Mount in Azu](docs/how-to/protect-resource-apis.md)** — Configure `Authly::Handler::Bearer`, `Authly::Handler::RequireScope`, audience validation, CORS preflights, and Azu's `config.auth.authly`.
 - **[Enable FAPI & Advanced Security (PKCE, PAR, JARM, mTLS)](docs/how-to/fapi-and-advanced-security.md)** — Enforce `S256` PKCE, Pushed Authorization Requests (`POST /oauth/par`), JARM signed/encrypted responses, and certificate-bound tokens.
 - **[Configure Asymmetric Keys, Key Rotation & JWKS](docs/how-to/key-rotation-and-jwks.md)** — Sign with `RS256` / `ES256`, rotate keys without downtime via `verification_keys`, and customize claims with `IssuanceOptions`.
 - **[Configure Dynamic Client Registration & Device Authorization](docs/how-to/dynamic-client-registration.md)** — Enable RFC 7591 registration (`POST /oauth/register`) and RFC 8628 smart-TV/CLI device flows (`POST /oauth/device/code` & `/device`).

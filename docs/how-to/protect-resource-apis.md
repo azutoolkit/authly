@@ -42,17 +42,22 @@ server = HTTP::Server.new([
 require "azu"
 require "authly"
 
-app = Azu::App.default
-app.router.get "/users", UsersEndpoint.new
+struct UsersEndpoint
+  include Azu::Endpoint(Azu::Request, Azu::Response::Empty)
 
-server = app.server(app.default_handlers([
-  Authly::Handler.new,
-  Authly::Handler::Bearer.new(
-    except_exact: ["/health"],
-    except: ["/oauth", "/.well-known"],
-  ),
-  Authly::Handler::RequireScope.all("read:users", prefixes: ["/users"]),
-] of HTTP::Handler))
+  get "/users"
+  require_scopes "read:users"
+
+  def call : Azu::Response::Empty
+    Azu::Response::Empty.new
+  end
+end
+
+app = Azu::App.default
+# Verifies Bearer tokens and mounts Authly's /oauth and /.well-known routes.
+app.config.auth.authly audience: "https://api.example.com", provider: true
+app.routes { endpoint UsersEndpoint }
+app.start
 ```
 {% endtab %}
 {% endtabs %}
