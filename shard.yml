@@ -1,5 +1,5 @@
 name: authly
-version: 2.0.1
+version: 2.0.2
 authors:
   - Elias Perez <elias.perez@nytimes.com>
 crystal: '>=1.22.0'
