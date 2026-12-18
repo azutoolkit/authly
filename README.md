@@ -2,6 +2,7 @@
 
 [![Codacy Badge](https://api.codacy.com/project/badge/Grade/747eef2e02594d40b63c9f05c6b94cd9)](https://app.codacy.com/manual/eliasjpr/authly?utm_source=github.com&utm_medium=referral&utm_content=eliasjpr/authly&utm_campaign=Badge_Grade_Settings)
 [![Crystal CI](https://github.com/azutoolkit/authly/actions/workflows/crystal.yml/badge.svg)](https://github.com/azutoolkit/authly/actions/workflows/crystal.yml)
+[![Docs](https://img.shields.io/badge/docs-azutoolkit-3dd2cc)](https://azutoolkit.github.io/azu/docs/authly/)
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/azutoolkit/authly/master/authly.png" alt="Authly Logo" />
