@@ -32,11 +32,12 @@ server = HTTP::Server.new([
   Authly::Handler::RequireScope.all("billing:read", "billing:export", prefixes: ["/billing"]),
   Authly::Handler::RequireScope.any("admin", "super_admin", prefixes: ["/admin"]),
   my_app_handler,
-])
+] of HTTP::Handler)
 ```
 {% endtab %}
 
 {% tab title="Azu Framework" %}
+<!-- skip: needs azu, which is not a dependency of authly -->
 ```crystal title="src/app.cr" lineNumbers="true"
 require "azu"
 require "authly"
@@ -44,15 +45,14 @@ require "authly"
 app = Azu::App.default
 app.router.get "/users", UsersEndpoint.new
 
-server = app.server([
-  *app.default_handlers,
+server = app.server(app.default_handlers([
   Authly::Handler.new,
   Authly::Handler::Bearer.new(
     except_exact: ["/health"],
     except: ["/oauth", "/.well-known"],
   ),
   Authly::Handler::RequireScope.all("read:users", prefixes: ["/users"]),
-] of HTTP::Handler)
+] of HTTP::Handler))
 ```
 {% endtab %}
 {% endtabs %}
@@ -70,8 +70,8 @@ Inside your application handler, access the verified claims via `context.authly_
 
 ```crystal title="src/endpoints/users_endpoint.cr"
 claims = context.authly_claims!
-claims.subject             # String        — The `sub` claim (resource owner or client ID)
-claims.client_id           # String        — The `cid` claim (client ID)
+claims.subject             # String?       — The `sub` claim (resource owner or client ID)
+claims.client_id           # String?       — The `cid` claim (client ID)
 claims.scopes              # Array(String) — Granted scopes
 claims.scope?("write")     # Bool          — Check if a specific scope is granted
 claims["jti"].as_s         # JSON::Any     — Access any additional claim

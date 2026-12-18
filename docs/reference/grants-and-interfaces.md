@@ -11,6 +11,7 @@ This document lists the primary Crystal modules, structs, classes, and interface
 
 ## Top-Level `Authly` Module (`src/authly.cr`)
 
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly.cr"
 module Authly
   def self.configure(& : Configuration -> _)
@@ -44,11 +45,15 @@ end
 
 {% tabs %}
 {% tab title="Authly::AuthorizableClient" %}
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/authorizable_client.cr"
 module Authly::AuthorizableClient
   abstract def valid_redirect?(client_id : String, redirect_uri : String) : Bool
   abstract def authorized?(client_id : String, client_secret : String)
   abstract def allowed_scopes?(client_id : String, scopes : String) : Bool
+
+  # Not declared, but every grant calls it: a custom client store must define it.
+  def allowed_grant_type?(client_id : String, grant_type : String) : Bool
 
   def valid_client?(client_id : String) : Bool
   def client_public_key(client_id : String) : String?
@@ -69,10 +74,14 @@ end
 {% endtab %}
 
 {% tab title="Authly::AuthorizableOwner" %}
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/authorizable_owner.cr"
 module Authly::AuthorizableOwner
   abstract def authorized?(username : String, password : String) : Bool
   abstract def id_token(user_id : String) : Hash(String, String | Int64)
+
+  # Social sign-in: the owner id for a provider profile, or nil to refuse it.
+  def resolve_social_owner(profile : SocialProfile) : String?
 
   def verify_challenge_response?(
     challenge : String,
@@ -94,6 +103,7 @@ end
 
 {% tabs %}
 {% tab title="TokenStore" %}
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/token_store.cr"
 module Authly::TokenStore
   abstract def store(token_id : String, payload)
@@ -110,6 +120,7 @@ end
 {% endtab %}
 
 {% tab title="ChallengeStore & Challenge" %}
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/challenge_store.cr"
 struct Authly::Challenge
   include JSON::Serializable
@@ -121,8 +132,20 @@ struct Authly::Challenge
   property owner_id : String?
   property key_id : String?
   property expires_at : Time
-  property? consumed : Bool
-  property attempts : Int32
+  property? consumed : Bool = false
+  property attempts : Int32 = 0
+
+  def initialize(
+    @challenge_id : String,
+    @challenge : String,
+    @client_id : String,
+    @expires_at : Time,
+    @username : String? = nil,
+    @owner_id : String? = nil,
+    @key_id : String? = nil,
+    @consumed : Bool = false,
+    @attempts : Int32 = 0,
+  )
 
   def self.generate(
     client_id : String,
@@ -144,6 +167,7 @@ module Authly::ChallengeStore
   abstract def delete(challenge_id : String) : Bool
   abstract def cleanup_expired : Nil
 
+  def store(challenge_id : String, challenge : Challenge) : Challenge
   def valid?(challenge_id : String) : Bool
   def record_attempt!(challenge_id : String, max_attempts : Int32 = 1) : Challenge
 end
@@ -151,6 +175,7 @@ end
 {% endtab %}
 
 {% tab title="StateStore, PARStore, DeviceCodeStore & AttemptLimiter" %}
+<!-- skip: signatures, not a program -->
 ```crystal
 module Authly::StateStore
   abstract def store(state : String, ttl : Time::Span = 5.minutes)
@@ -186,6 +211,7 @@ end
 
 ## Cryptographic Challenge Verifier (`Authly::ChallengeVerifier`)
 
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/challenge_verifier.cr"
 module Authly::ChallengeVerifier
   def self.verify?(
@@ -217,28 +243,30 @@ end
 ## Resource Server Handlers & Claims
 
 ### `Authly::Handler::Bearer`
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/handlers/bearer_handler.cr"
 Authly::Handler::Bearer.new(
   verifier : TokenVerifier = StrategyTokenVerifier.new,
   realm : String = "authly",
-  prefixes : Enumerable(String)? = nil,
-  except : Enumerable(String) = [] of String,
-  except_exact : Enumerable(String) = [] of String,
   allow_query_token : Bool = false,
+  prefixes : Array(String)? = nil,
+  except : Array(String) = [] of String,
+  except_exact : Array(String) = [] of String,
   pass_preflight : Bool = false,
 )
 ```
 
 ### `Authly::Handler::RequireScope`
+<!-- skip: signatures, not a program -->
 ```crystal title="src/authly/handlers/require_scope_handler.cr"
-Authly::Handler::RequireScope.all(*scopes : String, realm : String = "authly", prefixes = nil, except = [] of String, except_exact = [] of String, pass_preflight : Bool = false)
-Authly::Handler::RequireScope.any(*scopes : String, realm : String = "authly", prefixes = nil, except = [] of String, except_exact = [] of String, pass_preflight : Bool = false)
+Authly::Handler::RequireScope.all(*scopes : String, realm : String = "authly", prefixes : Array(String)? = nil, except : Array(String) = [] of String, except_exact : Array(String) = [] of String, pass_preflight : Bool = false)
+Authly::Handler::RequireScope.any(*scopes : String, realm : String = "authly", prefixes : Array(String)? = nil, except : Array(String) = [] of String, except_exact : Array(String) = [] of String, pass_preflight : Bool = false)
 ```
 
 ### `Authly::Claims`
 Retrieved via `context.authly_claims` (`Authly::Claims?`) or `context.authly_claims!` (`Authly::Claims`):
-- `claims.subject : String`
-- `claims.client_id : String`
+- `claims.subject : String?`
+- `claims.client_id : String?`
 - `claims.scopes : Array(String)`
 - `claims.scope?(name : String) : Bool`
 - `claims[claim : String] : JSON::Any`

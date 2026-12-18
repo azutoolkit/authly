@@ -70,10 +70,10 @@ Authly.clients << Authly::Client.new(
   redirect_uri: "http://localhost:8080/callback",
   id: "billing-service",
   scopes: "invoices:read invoices:write",
-  allowed_grant_types: ["client_credentials"]
+  grant_types: "client_credentials"
 )
 
-app = HTTP::Handler::HandlerProc.new do |context|
+app = ->(context : HTTP::Server::Context) do
   case context.request.path
   when "/health"
     context.response.content_type = "application/json"
@@ -99,8 +99,7 @@ server = HTTP::Server.new([
     except: ["/oauth", "/.well-known"]
   ),
   Authly::Handler::RequireScope.all("invoices:read", prefixes: ["/api/invoices"]),
-  app,
-] of HTTP::Handler)
+] of HTTP::Handler, &app)
 
 address = server.bind_tcp("127.0.0.1", 8080)
 puts "Listening on http://#{address}"

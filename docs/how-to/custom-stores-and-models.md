@@ -145,9 +145,7 @@ class RedisTokenStore
   def fetch(token_id : String)
     raw = @redis.get("authly:token:#{token_id}")
     raise Authly::Error.invalid_token unless raw
-    JSON.parse(raw).as_h.transform_values do |v|
-      v.as_i64? || v.as_f? || v.as_bool? || v.as_s
-    end
+    JSON.parse(raw).as_h.transform_values(&.raw.as(String | Int64 | Bool | Float64))
   end
 
   def revoke(token_id : String, ttl : Time::Span = Authly.config.refresh_ttl)
@@ -225,6 +223,7 @@ end
 
 ## 3. Register Custom Stores in `Authly.configure`
 
+<!-- skip: uses the classes defined above -->
 ```crystal title="src/config/authly.cr"
 Authly.configure do |config|
   config.clients = DatabaseClients.new

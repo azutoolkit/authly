@@ -22,7 +22,7 @@ Authly.configure do |config|
   config.client_store = Authly::InMemoryClientStore.new
 
   # Require an Initial Access Token (Bearer) OR a custom authentication proc
-  config.registration_access_token = ENV["AUTHLY_REGISTRATION_TOKEN"]
+  config.registration_access_token = ENV["AUTHLY_REGISTRATION_TOKEN"]?
   config.authenticate_registration = ->(ctx : HTTP::Server::Context) {
     ctx.request.headers["X-Internal-Admin"]? == "true"
   }
