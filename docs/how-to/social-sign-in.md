@@ -127,6 +127,7 @@ end
 {% endtab %}
 
 {% tab title="AuthorizableOwner#resolve_social_owner" %}
+<!-- skip: fragment, the other methods are elided -->
 ```crystal
 class DatabaseOwners
   include Authly::AuthorizableOwner

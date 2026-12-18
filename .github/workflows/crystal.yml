@@ -1,11 +1,12 @@
 name: Crystal CI
 
-# Runs on pushes to master (and by hand). A push that touches only Markdown or the licence skips the whole workflow,
+# Runs on pushes to master (and by hand). A push that touches only Markdown (README.md and docs/ excepted: their
+# examples are type-checked) or the licence skips the whole workflow,
 # release included: there is nothing to test and nothing to release.
 on:
   push:
     branches: [master]
-    paths-ignore: ["*.md", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/*.md"]
+    paths-ignore: ["*.md", "!README.md", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/*.md"]
   workflow_dispatch:
 
 permissions:
@@ -40,6 +41,9 @@ jobs:
 
       - name: The docs pin the version in shard.yml
         run: crystal run scripts/check_versions.cr
+
+      - name: The documentation examples type-check against src/
+        run: crystal run scripts/check_docs.cr -- README.md $(find docs -name '*.md' | sort)
 
       # Built from the shard: the repository used to carry a macOS binary that cannot run here.
       - name: Run Ameba Checks

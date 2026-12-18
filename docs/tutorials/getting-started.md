@@ -96,7 +96,7 @@ Authly.clients << Authly::Client.new(
 )
 
 # 3. Define the Resource Server application handler
-app = HTTP::Handler::HandlerProc.new do |context|
+app = ->(context : HTTP::Server::Context) do
   case context.request.path
   when "/health"
     context.response.content_type = "application/json"
@@ -125,8 +125,7 @@ server = HTTP::Server.new([
     except: ["/oauth", "/.well-known"],
   ),
   Authly::Handler::RequireScope.all("orders:read", prefixes: ["/orders"]),
-  app,
-])
+] of HTTP::Handler, &app)
 
 address = server.bind_tcp("127.0.0.1", 8080)
 puts "Listening on http://#{address}"
