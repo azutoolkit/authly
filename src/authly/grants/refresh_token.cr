@@ -78,12 +78,20 @@ module Authly
       @original_scope = claims["scope"]?.try(&.as_s?) || raise Error.invalid_grant
       @subject = claims["sub"]?.try(&.as_s?)
       @bound = Resource.split(claims["res"]?.try(&.as_s?))
+      raise Error.invalid_grant unless key_presented?(claims["jkt"]?.try(&.as_s?))
       raise Error.invalid_grant if token_store.revoked?(FAMILY_PREFIX + @family)
       deadline = family_deadline(claims)
       raise Error.invalid_grant if Time.utc >= deadline
       @family_expires_at = deadline
       @scope = narrowed_scope
       raise Error.invalid_scope unless client_may_have_scope?
+    end
+
+    # A refresh token bound to a DPoP key (RFC 9449 section 5) is redeemed only with a proof signed by that key.
+    private def key_presented?(bound : String?) : Bool
+      return true unless bound
+      presented = @presented_jkt
+      !presented.nil? && Crypto::Subtle.constant_time_compare(presented, bound)
     end
 
     # `fexp`, or for a token that predates it the end of a family that began with that token.

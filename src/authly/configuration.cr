@@ -115,6 +115,14 @@ module Authly
     property? require_certificate_bound_tokens : Bool = false
     property trusted_ca_certificates : Array(String) = [] of String
 
+    # DPoP (RFC 9449): the algorithms a proof may be signed with (any of `DPoP::KEY_TYPES`), how far its `iat` may
+    # be from now, whether the token endpoint refuses a request without a proof, and where proofs already used are
+    # counted (share it between nodes).
+    property dpop_signing_algorithms : Array(String) = %w[ES256 EdDSA]
+    property dpop_proof_ttl : Time::Span = 5.minutes
+    property? require_dpop : Bool = false
+    property dpop_replay_limiter : AttemptLimiter = InMemoryAttemptLimiter.new
+
     # Pushed Authorization Requests (PAR)
     property par_store : PARStore = InMemoryPARStore.new
     property par_ttl : Time::Span = 90.seconds

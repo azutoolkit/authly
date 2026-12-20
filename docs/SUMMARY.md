@@ -14,7 +14,7 @@
 * [Overview](how-to/README.md)
   * [Implement Custom Clients, Owners & Redis Stores](how-to/custom-stores-and-models.md)
   * [Protect Resource APIs & Mount in Azu](how-to/protect-resource-apis.md)
-  * [Enable FAPI & Advanced Security (PKCE, PAR, JARM, mTLS)](how-to/fapi-and-advanced-security.md)
+  * [Enable FAPI & Advanced Security (PKCE, PAR, JARM, mTLS, DPoP)](how-to/fapi-and-advanced-security.md)
   * [Configure Asymmetric Keys, Key Rotation & JWKS](how-to/key-rotation-and-jwks.md)
   * [Configure Dynamic Client Registration & Device Flow](how-to/dynamic-client-registration.md)
   * [Configure Social Sign-In (Google, GitHub, Apple, Microsoft, Discord)](how-to/social-sign-in.md)

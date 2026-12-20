@@ -1,9 +1,9 @@
 ---
-description: Harden OAuth 2.0 flows with PKCE S256 enforcement, Pushed Authorization Requests (PAR), JARM, and mTLS Certificate-Bound Tokens.
+description: Harden OAuth 2.0 flows with PKCE S256 enforcement, Pushed Authorization Requests (PAR), JARM, mTLS Certificate-Bound Tokens, and DPoP.
 icon: lock
 ---
 
-# Enable FAPI & Advanced Security (PKCE, PAR, JARM, mTLS)
+# Enable FAPI & Advanced Security (PKCE, PAR, JARM, mTLS, DPoP)
 
 This guide shows how to configure Authly's **Financial-grade API (FAPI)** and **OAuth 2.0 Security Best Current Practice** features.
 
@@ -114,3 +114,52 @@ server {
 ```
 {% endtab %}
 {% endtabs %}
+
+---
+
+## 5. Bind Tokens to a Client Key (DPoP / RFC 9449)
+
+DPoP binds a token to a key the client holds, without TLS client certificates: a stolen token is useless without
+the private key. It suits clients that cannot keep a secret or a certificate, such as agents, CLIs and browser apps.
+
+The client makes a key pair (ES256 or EdDSA by default) and, with every request, sends a short JWT signed by it in the
+`DPoP` header: `typ` `dpop+jwt`, the public key as `jwk`, and the claims `jti` (unique), `htm` (the method), `htu`
+(the URL, without query) and `iat`. To a resource server it adds `ath`, the base64url SHA-256 of the access token.
+
+At the token endpoint nothing needs configuring: a request with a proof gets `"token_type": "DPoP"`, an access token
+with `cnf.jkt` (the key's thumbprint) and a refresh token that only a proof by the same key redeems. To refuse
+bearer tokens altogether:
+
+```crystal title="src/config/authly.cr"
+Authly.configure do |config|
+  config.base_url = "https://auth.example.com" # proofs name https://auth.example.com/oauth/token
+  config.require_dpop = true                    # a token request without a proof is invalid_dpop_proof
+  config.dpop_proof_ttl = 2.minutes
+end
+```
+
+Each proof is accepted once (`dpop_replay_limiter`). With several nodes, give it a shared `AttemptLimiter`.
+
+On the resource server, give `Handler::Bearer` the server's public address. It then accepts
+`Authorization: DPoP <token>` with a proof for that address and the request's path, and it refuses a key-bound token
+sent as a plain bearer token:
+
+```crystal title="src/api.cr"
+verifier = Authly::StrategyTokenVerifier.new(audience: "https://api.example.com")
+bearer = Authly::Handler::Bearer.new(verifier, realm: "api", dpop_url: "https://api.example.com")
+```
+
+A server with its own token check calls `Authly::DPoP.verify_resource_request` after verifying the token:
+
+```crystal title="src/api/dpop_check.cr"
+def dpop_proof_ok?(request : HTTP::Request, token : String, claims : Hash(String, JSON::Any)) : Bool
+  return true unless Authly::DPoP.bound_key(claims) # a bearer token: no proof needed
+  url = Authly::DPoP.request_url(request, "https://api.example.com")
+  Authly::DPoP.verify_resource_request(request, token, claims, url)
+  true
+rescue Authly::DPoP::InvalidProof
+  false # answer 401 with WWW-Authenticate: DPoP error="invalid_dpop_proof"
+end
+```
+
+Server-provided nonces (`DPoP-Nonce`) and binding an authorization code to a key (`dpop_jkt`) are not supported yet.

@@ -92,6 +92,10 @@ All settings can be inspected at runtime via `Authly.config.<property>` and rese
 | `device_attempt_window` | `Time::Span` | `15.minutes` | Rate-limit window for `/device` lookups. |
 | `require_certificate_bound_tokens` (`require_certificate_bound_tokens?`) | `Bool` | `false` | Bind access tokens to client mTLS certificate thumbprints (`cnf.x5t#S256`). |
 | `trusted_ca_certificates` | `Array(String)` | `[] of String` | Trusted CA PEMs for mTLS client certificate verification. |
+| `dpop_signing_algorithms` | `Array(String)` | `%w[ES256 EdDSA]` | DPoP (RFC 9449): the algorithms a proof may be signed with, any of `ES256`, `ES384`, `ES512`, `EdDSA`, `RS256`, `PS256`. Announced as `dpop_signing_alg_values_supported`. |
+| `dpop_proof_ttl` | `Time::Span` | `5.minutes` | How far a DPoP proof's `iat` may be from now, either way. |
+| `require_dpop` (`require_dpop?`) | `Bool` | `false` | Refuse a token request without a DPoP proof (`400 invalid_dpop_proof`), so every token is bound to a key. |
+| `dpop_replay_limiter` | `Authly::AttemptLimiter` | `Authly::InMemoryAttemptLimiter.new` | Counts the `jti` of DPoP proofs, so each is accepted once. Share it between nodes, as for `attempt_limiter`. |
 | `allow_dynamic_registration` (`allow_dynamic_registration?`) | `Bool` | `false` | Enable `POST /oauth/register`. |
 | `registration_access_token` | `String?` | `nil` | Bearer token required at `POST /oauth/register` (unless `authenticate_registration` is set). |
 | `registration_grant_types` | `Array(String)` | `["authorization_code", "refresh_token"]` | Allowed `grant_types` in dynamic client registration. |

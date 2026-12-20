@@ -21,6 +21,13 @@ module Authly
       generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at, act)
     end
 
+    # The same, bound to the key of a DPoP proof (RFC 9449: `dpop_jkt`, its thumbprint, becomes `cnf.jkt`). A
+    # generator that does not override it cannot bind a token to a key, and refuses one.
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?, dpop_jkt : String?) : String
+      raise Error.unsupported_token_type if dpop_jkt
+      generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at, act, audience)
+    end
+
     abstract def generate_refresh_token(client_id : String, jti : String) : String
 
     # A refresh token that remembers who it was issued for, so the access token a refresh
@@ -50,6 +57,24 @@ module Authly
       generate_refresh_token(client_id, jti, sub, scope, family, family_expires_at)
     end
 
+    # The same, bound to the key of a DPoP proof (`jkt`): redeeming it takes a proof signed by that key. A generator
+    # that does not override it cannot bind a refresh token, and refuses to.
+    def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time, resources : Array(String), jkt : String?) : String
+      raise Error.unsupported_token_type if jkt
+      generate_refresh_token(client_id, jti, sub, scope, family, family_expires_at, resources)
+    end
+
+    # The `cnf` claim (RFC 8705 / RFC 9449) binding a token to a client certificate and/or a DPoP key, nil for an
+    # unbound token.
+    def self.confirmation(cert_thumbprint : String?, dpop_jkt : String?) : Hash(String, String)?
+      return unless cert_thumbprint || dpop_jkt
+
+      cnf = {} of String => String
+      cert_thumbprint.try { |thumbprint| cnf["x5t#S256"] = thumbprint }
+      dpop_jkt.try { |thumbprint| cnf["jkt"] = thumbprint }
+      cnf
+    end
+
     abstract def store_token_metadata(jti : String, client_id : String, scope : String, sub : String, expires_at : Time, cert_thumbprint : String? = nil)
   end
 
@@ -72,6 +97,10 @@ module Authly
     end
 
     def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?) : String
+      generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at, act, audience, nil)
+    end
+
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?, dpop_jkt : String?) : String
       payload = {
         "sub"        => sub,
         "iss"        => @config.issuer,
@@ -87,10 +116,7 @@ module Authly
       audience.try { |resources| payload["aud"] = resources }
       act.try { |claim| payload["act"] = claim }
 
-      # Add certificate binding if thumbprint is provided
-      if cert_thumbprint
-        payload["cnf"] = {"x5t#S256" => cert_thumbprint}
-      end
+      TokenGenerator.confirmation(cert_thumbprint, dpop_jkt).try { |cnf| payload["cnf"] = cnf }
 
       if options
         payload["aud"] = options.audience
@@ -119,6 +145,10 @@ module Authly
     end
 
     def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time, resources : Array(String)) : String
+      generate_refresh_token(client_id, jti, sub, scope, family, family_expires_at, resources, nil)
+    end
+
+    def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time, resources : Array(String), jkt : String?) : String
       claims = {
         "jti"        => jti,
         "sub"        => sub,
@@ -133,6 +163,7 @@ module Authly
         "fexp"       => family_expires_at.to_unix,
       } of String => String | Int64
       claims["res"] = resources.join(' ') unless resources.empty?
+      jkt.try { |thumbprint| claims["jkt"] = thumbprint }
       Authly.jwt_encode(claims)
     end
 
@@ -165,7 +196,17 @@ module Authly
       Random::Secure.hex(32)
     end
 
+    # And so does the key binding (`cnf`).
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?, dpop_jkt : String?) : String
+      Random::Secure.hex(32)
+    end
+
     def generate_refresh_token(client_id : String, jti : String) : String
+      Random::Secure.hex(32)
+    end
+
+    # An opaque refresh token carries no claims, so there is nothing to bind in it.
+    def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time, resources : Array(String), jkt : String?) : String
       Random::Secure.hex(32)
     end
 

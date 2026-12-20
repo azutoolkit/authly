@@ -87,6 +87,14 @@ Exchanges an authorization grant for an `AccessToken`.
 - `client_secret_post` (`client_id` and `client_secret` in form body)
 - For `challenge_response` / `urn:ietf:params:oauth:grant-type:challenge`: `client_id` alone is accepted when authenticating via asymmetric or HMAC challenge response.
 
+### DPoP (RFC 9449)
+
+A request with a `DPoP` header (a proof for `POST` and `<base_url>/oauth/token`) gets tokens bound to the proof's
+key: the access token carries `cnf.jkt` and the answer says `"token_type": "DPoP"`, and the refresh token carries
+`jkt`, so redeeming it takes a proof by the same key. A proof that fails a check is `400 invalid_dpop_proof`, and so
+is a request without one when `config.require_dpop` is set. See
+[Bind Tokens to a Client Key](../how-to/fapi-and-advanced-security.md#5-bind-tokens-to-a-client-key-dpop-rfc-9449).
+
 ### Parameters by `grant_type`
 
 Every grant also takes `resource` (RFC 8707, repeatable): the token's `aud` becomes the resource, or an array of
@@ -143,7 +151,7 @@ Both endpoints require client authentication (`client_secret_basic` or `client_s
 {% tabs %}
 {% tab title="POST /oauth/introspect" %}
 - Form param: `token` (required).
-- Returns `200 OK` with `{"active": true, "scope": "...", "cid": "...", "exp": 1700000000, "sub": "..."}` or `{"active": false}`. An active token's `aud` and `act` (RFC 8693: who acts for `sub`) are added when it has them.
+- Returns `200 OK` with `{"active": true, "scope": "...", "cid": "...", "exp": 1700000000, "sub": "..."}` or `{"active": false}`. An active token's `aud`, `act` (RFC 8693: who acts for `sub`) and `cnf` (the key or certificate it is bound to) are added when it has them, and `"token_type": "DPoP"` for a token bound to a DPoP key.
 {% endtab %}
 
 {% tab title="POST /oauth/revoke" %}
@@ -156,7 +164,7 @@ Both endpoints require client authentication (`client_secret_basic` or `client_s
 
 ## 6. `GET /oauth/userinfo`
 
-Requires `Authorization: Bearer <access_token>`. Returns claims filtered by the access token's granted scopes (`openid`, `profile`, `email`, `address`, `phone`).
+Requires `Authorization: Bearer <access_token>`, or for a token bound to a DPoP key `Authorization: DPoP <access_token>` with a `DPoP` proof for `GET <base_url>/oauth/userinfo` (`401 invalid_dpop_proof` otherwise; such a token sent as `Bearer` is `401 invalid_token`). Returns claims filtered by the access token's granted scopes (`openid`, `profile`, `email`, `address`, `phone`).
 
 ---
 

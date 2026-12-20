@@ -4,6 +4,17 @@
 
 ### Added
 
+- DPoP (RFC 9449): a token request with a `DPoP` proof gets tokens bound to the proof's key. The access token
+  carries `cnf.jkt` and is answered as `"token_type": "DPoP"`, and the refresh token carries `jkt`, so only a proof
+  by the same key redeems it. `Authly::DPoP.verify_proof` checks a proof (`typ`, an algorithm of
+  `config.dpop_signing_algorithms` with a public `jwk`, the signature, `htm`, `htu`, `iat` within
+  `config.dpop_proof_ttl`, `ath`, and a `jti` used once, counted by `config.dpop_replay_limiter`), and
+  `DPoP.verify_resource_request` checks a resource request against the token's key. `Handler::Bearer` refuses a
+  key-bound token sent as a bearer token and, with `dpop_url:`, accepts `Authorization: DPoP` with a proof (401
+  `invalid_dpop_proof` with a `DPoP` challenge otherwise); `/oauth/userinfo` does the same. `config.require_dpop` refuses token requests without a
+  proof. Discovery announces `dpop_signing_alg_values_supported`; introspection returns `cnf` and
+  `"token_type": "DPoP"`. Nonces are not supported yet. See `docs/how-to/fapi-and-advanced-security.md`.
+
 - Resource indicators (RFC 8707): `resource` (repeatable) on `/oauth/authorize`, `/oauth/par` and every grant at
   `/oauth/token` names where the token will be used and becomes its `aud` (a string, or an array for several).
   `config.resources` lists what each client may ask for; anything else, or a resource that is not an absolute URI
@@ -22,6 +33,9 @@
 
 ### Changed
 
+- An opaque token's stored `cnf` is the claim's JSON (`{"x5t#S256":"…"}`, and `jkt` for DPoP), as a JWT carries it,
+  instead of the bare certificate thumbprint.
+- `POST /oauth/token` with `grant_type=refresh_token` takes `resource` and answers `token_type` and `expires_in` too.
 - `AuthorizableClient#allowed_grant_type?` is declared `abstract` (every grant already called it, so a custom store
   had to define it). `IssuanceOptions` reserves the `act` claim.
 

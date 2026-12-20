@@ -30,6 +30,7 @@ module Authly
 
       # Extract certificate thumbprint for mTLS binding
       cert_thumbprint = extract_certificate_thumbprint(context)
+      dpop_jkt = DPoP.token_request_key(context)
 
       access_token = Authly.access_token(
         grant_type: grant_type,
@@ -56,6 +57,7 @@ module Authly
         scope: scope,
         resource: params.fetch_all("resource"),
         cert_thumbprint: cert_thumbprint,
+        dpop_jkt: dpop_jkt,
         options: Authly.config.issuance_options.try(&.call(client_id, grant_type)),
       )
 

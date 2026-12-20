@@ -45,6 +45,7 @@ module Authly
         authorization_signing_alg_values_supported:    jarm_signing_algorithms,
         authorization_encryption_alg_values_supported: jarm_encryption_algorithms,
         authorization_encryption_enc_values_supported: jarm_encryption_encodings,
+        dpop_signing_alg_values_supported:             Authly.config.dpop_signing_algorithms,
       }
 
       ResponseHelper.write(context, 200, "application/json", metadata.to_json)

@@ -12,8 +12,8 @@ module Authly
         return
       end
 
-      # Parse Bearer token
-      token_match = auth_header.match(/^Bearer (.+)$/i)
+      # Parse Bearer token (or a DPoP one, RFC 9449)
+      token_match = auth_header.match(/^(Bearer|DPoP) (.+)$/i)
       unless token_match
         ResponseHelper.write(context, 401, "application/json", {
           error:             "invalid_token",
@@ -22,7 +22,7 @@ module Authly
         return
       end
 
-      access_token = token_match[1]
+      access_token = token_match[2]
 
       # Validate and decode the token
       token_data = validate_token(access_token)
@@ -30,6 +30,14 @@ module Authly
         ResponseHelper.write(context, 401, "application/json", {
           error:             "invalid_token",
           error_description: "Token is invalid or expired",
+        }.to_json)
+        return
+      end
+
+      if refusal = binding_refusal(context, token_match[1], access_token)
+        ResponseHelper.write(context, 401, "application/json", {
+          error:             refusal,
+          error_description: refusal == "invalid_dpop_proof" ? "The DPoP proof is missing, invalid or was used before" : "Token is invalid or expired",
         }.to_json)
         return
       end
@@ -56,6 +64,21 @@ module Authly
         error:             "server_error",
         error_description: "The userinfo request could not be processed",
       }.to_json)
+    end
+
+    # A token bound to a DPoP key comes with the DPoP scheme and a proof by that key for this endpoint; a bearer token
+    # with the Bearer scheme. Nil when the request passes, else the error to answer.
+    private def self.binding_refusal(context : HTTP::Server::Context, scheme : String, token : String) : String?
+      claims = TokenManager.instance.active_claims(token)
+      return "invalid_token" unless claims
+      dpop = scheme.compare("DPoP", case_insensitive: true) == 0
+      return "invalid_token" unless dpop == !DPoP.bound_key(claims).nil?
+      return unless dpop
+
+      DPoP.verify_resource_request(context.request, token, claims, DPoP.request_url(context.request, Authly.config.base_url))
+      nil
+    rescue DPoP::InvalidProof
+      "invalid_dpop_proof"
     end
 
     private def self.validate_token(token : String)

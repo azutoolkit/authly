@@ -13,8 +13,10 @@ module Authly
         return
       end
 
-      # Instantiate the RefreshToken service
-      token = Authly.access_token("refresh_token", client_id: client_id, client_secret: client_secret, refresh_token: refresh_token, scope: context.request.form_params["scope"]?)
+      # A refresh token bound to a DPoP key is redeemed with a proof by that key, and the new tokens stay bound to it.
+      dpop_jkt = DPoP.token_request_key(context)
+      token = Authly.access_token("refresh_token", client_id: client_id, client_secret: client_secret, refresh_token: refresh_token,
+        scope: context.request.form_params["scope"]?, resource: context.request.form_params.fetch_all("resource"), dpop_jkt: dpop_jkt)
       ResponseHelper.write(
         context,
         200,
@@ -22,6 +24,8 @@ module Authly
         {
           refresh_token: token.refresh_token,
           access_token:  token.access_token,
+          token_type:    token.token_type,
+          expires_in:    token.expires_in,
         }.to_json
       )
     rescue e : Error
