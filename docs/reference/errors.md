@@ -17,6 +17,7 @@ All OAuth2 protocol errors inherit from `Authly::Error(Code) < Exception`, carry
 | `Error.invalid_grant` | `:invalid_grant` | `400` | `"The authorization code is invalid or expired."` |
 | `Error.unsupported_grant_type` | `:unsupported_grant_type` | `400` | `"Invalid or unknown grant type"` |
 | `Error.invalid_scope` | `:invalid_scope` | `400` | `"Invalid scope value in the request"` |
+| `Error.invalid_target` | `:invalid_target` | `400` | `"The requested resource is invalid, unknown, or not allowed for this client"` (RFC 8707) |
 | `Error.invalid_redirect_uri` | `:invalid_redirect_uri` | `400` | `"Invalid redirect uri"` |
 | `Error.invalid_state` | `:invalid_state` | `400` | `"Invalid state"` |
 | `Error.invalid_response_type` | `:invalid_response_type` | `400` | `"The response type is invalid."` |

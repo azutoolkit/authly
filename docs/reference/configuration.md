@@ -28,6 +28,7 @@ All settings can be inspected at runtime via `Authly.config.<property>` and rese
 | `token_strategy` | `Symbol` | `:jwt` | Token representation strategy: `:jwt` or `:opaque`. |
 | `issue_refresh_tokens` (`issue_refresh_tokens?`) | `Bool` | `true` | Whether `AccessToken` issues a `refresh_token` by default. |
 | `grant_types` | `Array(String)` | `%w[authorization_code client_credentials password refresh_token implicit urn:ietf:params:oauth:grant-type:device_code challenge_response urn:ietf:params:oauth:grant-type:challenge social urn:ietf:params:oauth:grant-type:social urn:ietf:params:oauth:grant-type:token-exchange]` | Enabled OAuth2 grant types. A client still uses only the grants its own list names. |
+| `resources` | `Hash(String, Array(String))` | `{}` | Resource indicators (RFC 8707): the resources (absolute URIs) each client id may ask a token for with `resource`; they become the token's `aud`. A client with no entry may ask for none (`invalid_target`). |
 | `may_act` | `Proc(MayActRequest, Bool)?` | `nil` | Token exchange: whether the actor may act for the subject, for a subject token without a `may_act` claim. Unset, every exchange is refused. See [Delegate to Agents](../how-to/delegate-to-agents.md). |
 
 ---

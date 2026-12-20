@@ -252,6 +252,30 @@ end
 
 ---
 
+## Resource Indicators (`Authly::Resource`, RFC 8707)
+
+<!-- skip: signatures, not a program -->
+```crystal title="src/authly/resource.cr"
+module Authly::Resource
+  def self.parse(values : Enumerable(String)) : Array(String)  # raises invalid_target
+  def self.valid?(value : String) : Bool                       # absolute URI, a host, no fragment
+  def self.allowed?(client_id : String, resources : Array(String)) : Bool
+  def self.grant(client_id : String, requested : Array(String), bound : Array(String)?) : Array(String)
+  def self.audience(resources : Array(String)) : JSON::Any?    # a string for one, an array for several
+end
+
+module Authly::GrantStrategy
+  def bound_resources : Array(String)?  # the code's or the refresh token's resources (nil)
+  def resources : Array(String)         # checked on first call; grants that use something up ask first
+end
+```
+
+A custom `TokenGenerator` issues tokens for a resource by overriding the `generate_access_token` overload that
+takes `audience : JSON::Any?`, and keeps a refresh token's resources (`res`) by overriding the
+`generate_refresh_token` overload that takes `resources`.
+
+---
+
 ## Cryptographic Challenge Verifier (`Authly::ChallengeVerifier`)
 
 <!-- skip: signatures, not a program -->

@@ -13,19 +13,30 @@ module Authly
     code_challenge : String,
     challenge_method : String,
     state : String,
-    nonce : String = "" do
+    nonce : String = "",
+    # The `resource` parameters (RFC 8707), separated by spaces.
+    resource : String = "" do
     def self.from_params(params : Hash(String, String)) : self
       new(
         params.fetch("client_id", ""), params.fetch("redirect_uri", ""), params.fetch("response_type", ""),
         params.fetch("response_mode", ""), params.fetch("scope", ""), params.fetch("code_challenge", ""),
-        params.fetch("code_challenge_method", ""), params.fetch("state", ""), params.fetch("nonce", ""))
+        params.fetch("code_challenge_method", ""), params.fetch("state", ""), params.fetch("nonce", ""),
+        params.fetch("resource", ""))
+    end
+
+    # The resources asked for, when each is a valid one the client may ask for; nil otherwise.
+    def resources : Array(String)?
+      list = Resource.parse(Resource.split(resource))
+      list if Resource.allowed?(client_id, list)
+    rescue Error
+      nil
     end
 
     def to_claims : Hash(String, String)
       {
         "client_id" => client_id, "redirect_uri" => redirect_uri, "response_type" => response_type,
         "response_mode" => response_mode, "scope" => scope, "code_challenge" => code_challenge,
-        "code_challenge_method" => challenge_method, "state" => state, "nonce" => nonce,
+        "code_challenge_method" => challenge_method, "state" => state, "nonce" => nonce, "resource" => resource,
       }
     end
 
@@ -73,6 +84,7 @@ module Authly
       request = load_request(context)
       validate!(request)
       return redirect_error(context, request, "invalid_scope") unless scope_allowed?(request)
+      return redirect_error(context, request, "invalid_target") unless request.resources
 
       nonce = Random::Secure.hex(16)
       Authly.config.state_store.store(nonce, Authly.config.consent_ttl)
@@ -97,6 +109,7 @@ module Authly
       request = AuthorizationRequest.from_params(claims)
       validate!(request)
       return redirect_error(context, request, "invalid_scope") unless scope_allowed?(request)
+      return redirect_error(context, request, "invalid_target") unless request.resources
 
       case context.request.form_params.fetch("decision", "")
       when "approve" then issue(context, request, subject)
@@ -149,7 +162,9 @@ module Authly
         return AuthorizationRequest.from_params(load_par_params(request_uri, query_params))
       end
 
-      AuthorizationRequest.from_params(query_params.to_h)
+      params = query_params.to_h
+      params["resource"] = query_params.fetch_all("resource").join(' ')
+      AuthorizationRequest.from_params(params)
     end
 
     # Everything the redirect depends on is checked against the client's registration before anything
@@ -179,11 +194,11 @@ module Authly
       use_jarm = should_use_jarm?(request.client_id, request.response_mode)
 
       if request.implicit?
-        token = AccessToken.new(request.client_id, request.scope, subject: subject)
+        token = AccessToken.new(request.client_id, request.scope, subject: subject, resources: request.resources || [] of String)
         respond_with_token(context, request, token, use_jarm)
       else
         code = Authly.code(request.response_type, request.client_id, request.redirect_uri, request.scope,
-          request.code_challenge, request.challenge_method, subject, request.nonce)
+          request.code_challenge, request.challenge_method, subject, request.nonce, request.resource)
         respond_with_code(context, request, code.to_s, use_jarm)
       end
     end

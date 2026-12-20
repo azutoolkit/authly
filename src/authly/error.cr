@@ -19,6 +19,7 @@ module Authly
     expired_challenge:      "The challenge has expired; the client should request a new challenge",
     invalid_request_uri:    "The request_uri is invalid, expired, or does not exist",
     invalid_request_object: "The request object is invalid or malformed",
+    invalid_target:         "The requested resource is invalid, unknown, or not allowed for this client",
   }
 
   class Error(Code) < Exception
@@ -68,6 +69,10 @@ module Authly
 
     def self.invalid_scope
       raise Error(400).new(:invalid_scope)
+    end
+
+    def self.invalid_target
+      raise Error(400).new(:invalid_target)
     end
 
     def self.invalid_response_type

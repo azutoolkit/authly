@@ -19,6 +19,12 @@ module Authly
       @method = ""
       @jti = ""
       @user_id = ""
+      @code_resources = [] of String
+    end
+
+    # The resources the code was issued for (RFC 8707), when the authorization request named any.
+    def bound_resources : Array(String)?
+      @code_resources unless @code_resources.empty?
     end
 
     # The user the code was issued to; nobody when it was issued without one.
@@ -30,6 +36,7 @@ module Authly
       decode_code
       validate!
       verify_challenge!
+      resources
       redeem_code!
       true
     end
@@ -41,6 +48,7 @@ module Authly
       @method = decoded["method"].as_s
       @jti = decoded["jti"].as_s
       @user_id = decoded["user_id"]?.try(&.as_s) || ""
+      @code_resources = Resource.split(decoded["resource"]?.try(&.as_s?))
       code_redirect_uri = decoded["redirect_uri"].as_s
 
       # Validate redirect_uri matches the one in the code

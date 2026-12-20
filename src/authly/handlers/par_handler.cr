@@ -75,6 +75,9 @@ module Authly
         stored_params[key] = value
       end
 
+      # Every `resource` (RFC 8707), which the loop above would cut down to the last one
+      stored_params["resource"] = params.fetch_all("resource").join(' ') if params.has_key?("resource")
+
       # Ensure client_id is stored
       stored_params["client_id"] = client_id
 

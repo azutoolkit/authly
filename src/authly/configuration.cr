@@ -48,6 +48,9 @@ module Authly
     property access_ttl : Time::Span = 1.hour
     # The longest a token issued by token exchange (RFC 8693) lives; never past the token it was exchanged for.
     property token_exchange_ttl : Time::Span = 15.minutes
+    # Resource indicators (RFC 8707): the resources (absolute URIs) each client may ask a token for, by client id.
+    # A token asked for a resource becomes a token for it (`aud`); a client with no entry may ask for none.
+    property resources : Hash(String, Array(String)) = {} of String => Array(String)
     # Whether an agent may act for a person, for a subject token without a `may_act` claim (RFC 8693 token
     # exchange). Unset, nobody may: a client allowed the grant type still needs this, or `may_act` in the token.
     property may_act : Proc(MayActRequest, Bool)? = nil

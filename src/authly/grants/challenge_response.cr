@@ -49,6 +49,7 @@ module Authly
         raise Error.invalid_grant
       end
 
+      resources
       Authly.config.challenge_store.delete(@challenge_id)
       true
     end

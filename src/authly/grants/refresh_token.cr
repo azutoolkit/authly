@@ -14,6 +14,7 @@ module Authly
     @scope = ""
     @family = ""
     @family_expires_at : Time? = nil
+    @bound = [] of String
 
     def initialize(@client_id, @client_secret, @refresh_token, @requested_scope : String? = nil)
     end
@@ -23,6 +24,7 @@ module Authly
       raise Error.unauthorized_client unless grant_type_authorized?
       claims = decode_claims
       validate!(claims)
+      resources
       redeem!(claims["jti"].as_s)
       true
     end
@@ -42,6 +44,11 @@ module Authly
     # The scope the replacement refresh token keeps granting, whatever this access token was narrowed to.
     def refresh_scope : String?
       @original_scope
+    end
+
+    # The resources the grant was issued for (RFC 8707, the token's `res`): a refresh may narrow, never widen them.
+    def bound_resources : Array(String)?
+      @bound unless @bound.empty?
     end
 
     def refresh_family : String?
@@ -70,6 +77,7 @@ module Authly
       @family = claims["fid"]?.try(&.as_s?) || raise Error.invalid_grant
       @original_scope = claims["scope"]?.try(&.as_s?) || raise Error.invalid_grant
       @subject = claims["sub"]?.try(&.as_s?)
+      @bound = Resource.split(claims["res"]?.try(&.as_s?))
       raise Error.invalid_grant if token_store.revoked?(FAMILY_PREFIX + @family)
       deadline = family_deadline(claims)
       raise Error.invalid_grant if Time.utc >= deadline
