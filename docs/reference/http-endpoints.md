@@ -93,7 +93,7 @@ A request with a `DPoP` header (a proof for `POST` and `<base_url>/oauth/token`)
 key: the access token carries `cnf.jkt` and the answer says `"token_type": "DPoP"`, and the refresh token carries
 `jkt`, so redeeming it takes a proof by the same key. A proof that fails a check is `400 invalid_dpop_proof`, and so
 is a request without one when `config.require_dpop` is set. See
-[Bind Tokens to a Client Key](../how-to/fapi-and-advanced-security.md#5-bind-tokens-to-a-client-key-dpop-rfc-9449).
+[Bind Tokens to a Client Key](../how-to/fapi-and-advanced-security.md#5-bind-tokens-to-a-client-key-dpop--rfc-9449).
 
 ### Parameters by `grant_type`
 
