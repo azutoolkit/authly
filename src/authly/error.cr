@@ -20,6 +20,7 @@ module Authly
     invalid_request_uri:    "The request_uri is invalid, expired, or does not exist",
     invalid_request_object: "The request object is invalid or malformed",
     invalid_target:         "The requested resource is invalid, unknown, or not allowed for this client",
+    invalid_dpop_proof:     "The DPoP proof is missing, invalid or was used before",
   }
 
   class Error(Code) < Exception
@@ -73,6 +74,10 @@ module Authly
 
     def self.invalid_target
       raise Error(400).new(:invalid_target)
+    end
+
+    def self.invalid_dpop_proof
+      raise Error(400).new(:invalid_dpop_proof)
     end
 
     def self.invalid_response_type

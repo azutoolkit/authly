@@ -4,6 +4,12 @@ module Authly
 
     @requested_resources = [] of String
     @granted_resources : Array(String)? = nil
+    @presented_jkt : String? = nil
+
+    # The thumbprint of the key the token request's DPoP proof was signed with (RFC 9449), nil without a proof. Set
+    # by `Grant` before `authorized?`: a grant bound to a key (a DPoP refresh token) needs a proof by that key.
+    def presented_jkt=(@presented_jkt : String?)
+    end
 
     # The `resource` parameters of the token request (RFC 8707), set by `Grant` before `authorized?`.
     def requested_resources=(@requested_resources : Array(String))
@@ -173,6 +179,7 @@ module Authly
     property code : String
     @client_id : String
     @cert_thumbprint : String?
+    @dpop_jkt : String?
     @options : IssuanceOptions?
 
     def initialize(grant_type : String, **args)
@@ -181,6 +188,8 @@ module Authly
       @client_id = args.fetch(:client_id, "").to_s
       @code = args.fetch(:code, "").to_s
       @cert_thumbprint = args[:cert_thumbprint]?.try(&.to_s)
+      @dpop_jkt = args[:dpop_jkt]?.try(&.to_s)
+      @grant_strategy.presented_jkt = @dpop_jkt
       @grant_strategy.requested_resources = Resource.parse(resource_values(args[:resource]?))
     end
 
@@ -210,7 +219,7 @@ module Authly
         strategy.refresh_family, strategy.refresh_scope, strategy.refresh_family_expires_at, options: @options,
         act: strategy.actor_claim, not_after: strategy.not_after, refresh: strategy.issues_refresh?,
         issued_token_type: strategy.issued_token_type, resources: strategy.resources,
-        refresh_resources: strategy.bound_resources || strategy.resources)
+        refresh_resources: strategy.bound_resources || strategy.resources, dpop_jkt: @dpop_jkt)
     end
 
     private def generate_id_token

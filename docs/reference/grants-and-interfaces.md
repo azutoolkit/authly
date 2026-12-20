@@ -276,6 +276,36 @@ takes `audience : JSON::Any?`, and keeps a refresh token's resources (`res`) by 
 
 ---
 
+## DPoP (`Authly::DPoP`, RFC 9449)
+
+<!-- skip: signatures, not a program -->
+```crystal title="src/authly/dpop.cr"
+module Authly::DPoP
+  record Proof, jkt : String, jti : String, htm : String, htu : String, iat : Time, ath : String?
+
+  # Raises InvalidProof; with access_token the proof must carry its hash (ath).
+  def self.verify_proof(proof : String, method : String, url : String, access_token : String? = nil,
+                        configuration = Authly.config, now = Time.utc) : Proof
+  # A resource request: one DPoP header, for its method and url, with the token's hash, by the key in cnf.jkt.
+  def self.verify_resource_request(request : HTTP::Request, token : String, claims : Hash(String, JSON::Any),
+                                   url : String, configuration = Authly.config) : Proof
+  def self.bound_key(claims : Hash(String, JSON::Any)) : String?   # cnf.jkt
+  def self.request_url(request : HTTP::Request, base_url : String) : String
+  def self.thumbprint(jwk : Hash(String, JSON::Any)) : String     # RFC 7638, SHA-256
+  def self.ath(access_token : String) : String
+end
+
+module Authly::GrantStrategy
+  def presented_jkt=(jkt : String?)  # the key of the token request's proof, set before authorized?
+end
+```
+
+A custom `TokenGenerator` binds tokens to a key by overriding the `generate_access_token` overload that takes
+`dpop_jkt : String?` (it becomes `cnf.jkt`) and the `generate_refresh_token` overload that takes `jkt`. A generator
+that does not refuses a request with a proof (`unsupported_token_type`) rather than issue an unbound token.
+
+---
+
 ## Cryptographic Challenge Verifier (`Authly::ChallengeVerifier`)
 
 <!-- skip: signatures, not a program -->
@@ -320,8 +350,12 @@ Authly::Handler::Bearer.new(
   except : Array(String) = [] of String,
   except_exact : Array(String) = [] of String,
   pass_preflight : Bool = false,
+  dpop_url : String? = nil,  # the server's public address: accept `Authorization: DPoP` with a proof
 )
 ```
+
+A token bound to a DPoP key is refused with the `Bearer` scheme. With `dpop_url` the `DPoP` scheme is accepted,
+and its proof checked with `DPoP.verify_resource_request` (for `dpop_url` + the request's path).
 
 ### `Authly::Handler::RequireScope`
 <!-- skip: signatures, not a program -->

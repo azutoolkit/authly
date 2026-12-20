@@ -9,6 +9,7 @@ module Authly
     # The JWT ID (jti), used to track and revoke individual tokens
     getter jti : String
     getter access_token : String
+    # `DPoP` for a token bound to the key of a DPoP proof (RFC 9449), `Bearer` otherwise.
     getter token_type : String = "Bearer"
     getter scope : String
     # Lifetime in seconds, as RFC 6749 section 5.1 defines `expires_in`.
@@ -41,11 +42,13 @@ module Authly
     # `act` is the token's `act` claim, `not_after` the latest it may expire, `refresh` whether it comes with a
     # refresh token (nil: as `options` or the configuration say) and `issued_token_type` what the answer calls it.
     # `resources` (RFC 8707) become the token's `aud` (unless `options` names one); `refresh_resources` are the ones
-    # the refresh token keeps granting (`resources` when nil).
+    # the refresh token keeps granting (`resources` when nil). `dpop_jkt` is the thumbprint of the DPoP key both
+    # tokens are bound to (RFC 9449), nil for bearer tokens.
     def initialize(@client_id : String, @scope : String, @id_token : String? = nil, cert_thumbprint : String? = nil, subject : String? = nil,
                    family : String? = nil, refresh_scope : String? = nil, family_expires_at : Time? = nil, options : IssuanceOptions? = nil,
                    *, @act : JSON::Any? = nil, not_after : Time? = nil, refresh : Bool? = nil, @issued_token_type : String? = nil,
-                   resources : Array(String) = [] of String, refresh_resources : Array(String)? = nil)
+                   resources : Array(String) = [] of String, refresh_resources : Array(String)? = nil, dpop_jkt : String? = nil)
+      @token_type = "DPoP" if dpop_jkt
       issued_at = Time.utc
       expiry = self.class.expiry(issued_at, options, not_after)
       @expires_at = expiry.to_unix
@@ -55,17 +58,17 @@ module Authly
       @jti = Random::Secure.hex(32)
       generator = TokenGeneratorFactory.create
       audience = Resource.audience(resources)
-      @access_token = generator.generate_access_token(@client_id, @scope, sub, @jti, cert_thumbprint, options, issued_at, expiry, @act, audience)
+      @access_token = generator.generate_access_token(@client_id, @scope, sub, @jti, cert_thumbprint, options, issued_at, expiry, @act, audience, dpop_jkt)
 
       refresh_jti = Random::Secure.hex(32)
       if self.class.refresh?(refresh, options)
         @refresh_token = generator.generate_refresh_token(
           @client_id, refresh_jti, subject || @client_id, refresh_scope || @scope, family || Random::Secure.hex(16),
-          family_expires_at || Authly.config.refresh_absolute_ttl.from_now, refresh_resources || resources)
+          family_expires_at || Authly.config.refresh_absolute_ttl.from_now, refresh_resources || resources, dpop_jkt)
       end
 
       if Authly.config.token_strategy == :opaque
-        store_opaque_metadata(issued_at, expiry, cert_thumbprint, options, refresh_jti, audience)
+        store_opaque_metadata(issued_at, expiry, TokenGenerator.confirmation(cert_thumbprint, dpop_jkt), options, refresh_jti, audience)
       else
         # For JWT tokens, no need to store metadata (self-contained)
         generator.store_token_metadata(@jti, @client_id, @scope, sub, expiry, cert_thumbprint)
@@ -85,7 +88,7 @@ module Authly
     end
 
     # Store metadata for opaque tokens (use access_token as key)
-    private def store_opaque_metadata(issued_at : Time, expires_at : Time, cert_thumbprint : String?, options : IssuanceOptions?, refresh_jti : String, audience : JSON::Any?)
+    private def store_opaque_metadata(issued_at : Time, expires_at : Time, confirmation : Hash(String, String)?, options : IssuanceOptions?, refresh_jti : String, audience : JSON::Any?)
       access_payload = {} of String => (String | Int64 | Bool | Float64)
       access_payload["cid"] = @client_id
       access_payload["scope"] = @scope
@@ -100,10 +103,8 @@ module Authly
       # The store keeps scalars: the claim is kept as its JSON text (`OpaqueToken#active_claims` reads it back).
       @act.try { |claim| access_payload["act"] = claim.to_json }
 
-      # Add certificate thumbprint if provided
-      if cert_thumbprint
-        access_payload["cnf"] = cert_thumbprint
-      end
+      # The binding (`cnf`) is kept as its JSON text too.
+      confirmation.try { |cnf| access_payload["cnf"] = cnf.to_json }
 
       if options
         access_payload["aud"] = options.audience

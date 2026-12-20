@@ -1,18 +1,32 @@
 module Authly
   class Handler
-    # An RFC 6750 error response: the status, the `WWW-Authenticate: Bearer` challenge and a JSON body.
+    # An RFC 6750 error response: the status, the `WWW-Authenticate: Bearer` challenge and a JSON body. A DPoP
+    # one (RFC 9449 section 7.1) says `DPoP` and the algorithms a proof may use instead.
     struct Challenge
       DESCRIPTIONS = {
         "invalid_request"    => "The request is malformed",
         "invalid_token"      => "The access token is invalid, expired or revoked",
         "insufficient_scope" => "The access token does not grant the required scope",
+        "invalid_dpop_proof" => "The DPoP proof is missing, invalid or was used before",
       }
 
       getter status : Int32
       getter error : String?
       getter scope : String?
 
+      @algs : Array(String)? = nil
+
       def initialize(@realm : String, @status : Int32, @error : String? = nil, @scope : String? = nil)
+      end
+
+      # A request to a DPoP-protected resource whose proof failed a check; `algs` are the algorithms accepted.
+      def self.invalid_dpop_proof(realm : String, algs : Array(String)) : Challenge
+        challenge = new(realm, 401, "invalid_dpop_proof")
+        challenge.algs = algs
+        challenge
+      end
+
+      protected def algs=(@algs : Array(String)?)
       end
 
       def self.missing(realm : String) : Challenge
@@ -33,9 +47,10 @@ module Authly
 
       def header : String
         String.build do |io|
-          io << "Bearer realm=\"" << @realm << '"'
+          io << (@algs ? "DPoP" : "Bearer") << " realm=\"" << @realm << '"'
           @error.try { |error| io << ", error=\"" << error << '"' }
           @scope.try { |scope| io << ", scope=\"" << scope << '"' }
+          @algs.try { |algs| io << ", algs=\"" << algs.join(' ') << '"' }
         end
       end
 

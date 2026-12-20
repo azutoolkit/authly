@@ -33,6 +33,11 @@ module Authly
     # browser history; such responses get `Cache-Control: private` and `Referrer-Policy: no-referrer`),
     # and it is never logged.
     #
+    # DPoP (RFC 9449): a token bound to a key (`cnf.jkt`) is refused as a bearer token. Give `dpop_url` (the public
+    # address of this server, e.g. `https://api.example.com`, which a proof's `htu` names with the request's path) and
+    # `Authorization: DPoP <token>` is accepted too, with a `DPoP` proof by the token's key
+    # (`DPoP.verify_resource_request`); a proof that fails is 401 `invalid_dpop_proof` with a `DPoP` challenge.
+    #
     # Put a CORS handler **before** this one, or browsers cannot read the 401. A CORS preflight
     # (`OPTIONS` with `Access-Control-Request-Method`) carries no credentials; `pass_preflight: true`
     # lets it through to the next handler instead of answering 401. That is decided by headers anyone
@@ -47,6 +52,9 @@ module Authly
 
       getter realm : String
 
+      # The token of a request, and whether it was presented with the DPoP scheme.
+      private record Credential, token : String, dpop : Bool
+
       def initialize(
         @verifier : TokenVerifier = StrategyTokenVerifier.new,
         realm : String = "authly",
@@ -55,6 +63,7 @@ module Authly
         except : Array(String) = [] of String,
         except_exact : Array(String) = [] of String,
         @pass_preflight : Bool = false,
+        @dpop_url : String? = nil,
       )
         @realm = Handler.header_token!(realm, "realm")
         @paths = PathFilter.new(prefixes, except, except_exact)
@@ -70,7 +79,7 @@ module Authly
         case credential = credential_from(context.request)
         in Challenge
           credential.write(context)
-        in String
+        in Credential
           authenticate(context, credential)
         end
       end
@@ -82,21 +91,35 @@ module Authly
         context.response.headers["Referrer-Policy"] = "no-referrer"
       end
 
-      private def authenticate(context : HTTP::Server::Context, token : String) : Nil
+      private def authenticate(context : HTTP::Server::Context, credential : Credential) : Nil
+        token = credential.token
         claims = token.bytesize <= MAX_TOKEN_BYTES ? @verifier.verify(token) : nil
-        if claims
-          context.authly_claims = claims
-          call_next(context)
-        else
-          Challenge.invalid_token(@realm).write(context)
+        # A key-bound token is never a bearer token, and the DPoP scheme is for key-bound tokens only.
+        if claims.nil? || credential.dpop != !DPoP.bound_key(claims.payload).nil?
+          return Challenge.invalid_token(@realm).write(context)
         end
+        return unless credential.dpop ? proof_accepted?(context, token, claims) : true
+
+        context.authly_claims = claims
+        call_next(context)
       rescue VerificationUnavailable
         context.response.headers["Retry-After"] = RETRY_AFTER
         context.response.headers["Cache-Control"] = "no-store"
         ResponseHelper.write(context, 503, "application/json", {error: "temporarily_unavailable"}.to_json)
       end
 
-      private def credential_from(request : HTTP::Request) : String | Challenge
+      private def proof_accepted?(context : HTTP::Server::Context, token : String, claims : Claims) : Bool
+        base_url = @dpop_url || raise DPoP::InvalidProof.new("DPoP is not accepted here")
+        url = DPoP.request_url(context.request, base_url)
+        DPoP.verify_resource_request(context.request, token, claims.payload, url)
+        true
+      rescue e : DPoP::InvalidProof
+        Log.debug { "DPoP proof refused: #{e.message}" }
+        Challenge.invalid_dpop_proof(@realm, Authly.config.dpop_signing_algorithms).write(context)
+        false
+      end
+
+      private def credential_from(request : HTTP::Request) : Credential | Challenge
         from_header = header_credential(request.headers.get?("Authorization"))
         return from_header if from_header.is_a?(Challenge)
 
@@ -107,24 +130,25 @@ module Authly
         from_header || from_query || Challenge.missing(@realm)
       end
 
-      private def query_credential(request : HTTP::Request) : (String | Challenge)?
+      private def query_credential(request : HTTP::Request) : (Credential | Challenge)?
         return unless @allow_query_token
 
         values = request.query_params.fetch_all("access_token")
         return if values.empty?
 
-        values.size > 1 ? Challenge.invalid_request(@realm) : values.first
+        values.size > 1 ? Challenge.invalid_request(@realm) : Credential.new(values.first, false)
       end
 
-      private def header_credential(values : Array(String)?) : (String | Challenge)?
+      private def header_credential(values : Array(String)?) : (Credential | Challenge)?
         return if values.nil?
         return Challenge.invalid_request(@realm) if values.size > 1
 
         scheme, separator, rest = values.first.partition(' ')
-        return Challenge.missing(@realm) unless scheme.compare("Bearer", case_insensitive: true) == 0
+        dpop = !@dpop_url.nil? && scheme.compare("DPoP", case_insensitive: true) == 0
+        return Challenge.missing(@realm) unless dpop || scheme.compare("Bearer", case_insensitive: true) == 0
 
         token = rest.lstrip(' ')
-        separator.empty? || !token.matches?(TOKEN68) ? Challenge.invalid_request(@realm) : token
+        separator.empty? || !token.matches?(TOKEN68) ? Challenge.invalid_request(@realm) : Credential.new(token, dpop)
       end
     end
   end

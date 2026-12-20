@@ -19,7 +19,8 @@ module Authly
   # What introspection adds for an active token beyond `active`, `scope`, `cid`, `exp` and `sub`.
   module IntrospectionClaims
     def self.merge(answer : Hash(String, String | Int64 | Bool | JSON::Any), claims : Hash(String, JSON::Any))
-      {"act", "aud"}.each { |name| claims[name]?.try { |value| answer[name] = value } }
+      {"act", "aud", "cnf"}.each { |name| claims[name]?.try { |value| answer[name] = value } }
+      answer["token_type"] = "DPoP" if DPoP.bound_key(claims)
       answer
     end
   end
@@ -209,7 +210,7 @@ module Authly
       nil
     end
 
-    # The stored metadata as claims; `act`, and an `aud` of several resources, are stored as their JSON text.
+    # The stored metadata as claims; `act`, `cnf`, and an `aud` of several resources, are stored as their JSON text.
     private def claims_of(payload) : Hash(String, JSON::Any)
       claims = {} of String => JSON::Any
       payload.each do |name, value|
@@ -219,7 +220,7 @@ module Authly
     end
 
     private def stored_json?(name, value) : Bool
-      name == "act" || (name == "aud" && value.to_s.starts_with?('['))
+      name == "act" || (name == "cnf" && value.to_s.starts_with?('{')) || (name == "aud" && value.to_s.starts_with?('['))
     end
   end
 

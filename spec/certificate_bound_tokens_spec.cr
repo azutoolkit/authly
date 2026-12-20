@@ -158,7 +158,8 @@ describe "Certificate-Bound Access Tokens" do
 
       token_meta.should_not be_nil
       if meta = token_meta
-        meta["cnf"]?.should eq(cert_thumbprint)
+        # Kept as the claim's JSON, the same shape a JWT carries.
+        meta["cnf"]?.should eq({"x5t#S256" => cert_thumbprint}.to_json)
       end
 
       # Reset config
