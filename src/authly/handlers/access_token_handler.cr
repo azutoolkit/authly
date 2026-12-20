@@ -54,6 +54,7 @@ module Authly
         requested_token_type: requested_token_type,
         id_token: id_token,
         scope: scope,
+        resource: params.fetch_all("resource"),
         cert_thumbprint: cert_thumbprint,
         options: Authly.config.issuance_options.try(&.call(client_id, grant_type)),
       )

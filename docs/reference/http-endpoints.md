@@ -44,6 +44,7 @@ icon: globe
 - `code_challenge_method` (optional): `"S256"` or `"plain"`.
 - `request_uri` (optional, or required when `require_par = true`): PAR URI from `POST /oauth/par`.
 - `response_mode` (optional): `"query"`, `"fragment"`, `"form_post"`, `"query.jwt"`, `"fragment.jwt"`, `"form_post.jwt"`, or `"jwt"`.
+- `resource` (optional, repeatable): RFC 8707 resource indicator, an absolute URI the client is allowed in `config.resources`. Kept in the code; the token is for it (`aud`). Otherwise the endpoint redirects with `error=invalid_target`.
 {% endtab %}
 
 {% tab title="POST /oauth/authorize" %}
@@ -87,6 +88,10 @@ Exchanges an authorization grant for an `AccessToken`.
 - For `challenge_response` / `urn:ietf:params:oauth:grant-type:challenge`: `client_id` alone is accepted when authenticating via asymmetric or HMAC challenge response.
 
 ### Parameters by `grant_type`
+
+Every grant also takes `resource` (RFC 8707, repeatable): the token's `aud` becomes the resource, or an array of
+them. A code or refresh token issued for resources may narrow them, never widen them; a resource the client may
+not ask for is `400 invalid_target`. See [Let Clients Ask for a Resource](../how-to/protect-resource-apis.md#4-let-clients-ask-for-a-resource-rfc-8707).
 
 | `grant_type` | Required Parameters | Optional Parameters |
 | :--- | :--- | :--- |

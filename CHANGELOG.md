@@ -4,6 +4,12 @@
 
 ### Added
 
+- Resource indicators (RFC 8707): `resource` (repeatable) on `/oauth/authorize`, `/oauth/par` and every grant at
+  `/oauth/token` names where the token will be used and becomes its `aud` (a string, or an array for several).
+  `config.resources` lists what each client may ask for; anything else, or a resource that is not an absolute URI
+  without a fragment, is `invalid_target`. An authorization code and a refresh token (`res`) remember their
+  resources: a token request may narrow them, never widen them, and a refused one uses neither up. See
+  `docs/how-to/protect-resource-apis.md`.
 - OAuth 2.0 Token Exchange (RFC 8693) for delegation: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`
   (`Authly::TokenExchange`) trades a person's access token for one whose `sub` is still the person and whose `act`
   claim names the agent acting for them (the client, or the `sub` of an `actor_token` issued to it), nesting any

@@ -14,6 +14,13 @@ module Authly
       generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at)
     end
 
+    # The same, for the resources the token is for (RFC 8707: `audience`, a string or an array, becomes `aud`). A
+    # generator that does not override it cannot issue a token for a resource, and refuses one.
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?) : String
+      raise Error.unsupported_token_type if audience
+      generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at, act)
+    end
+
     abstract def generate_refresh_token(client_id : String, jti : String) : String
 
     # A refresh token that remembers who it was issued for, so the access token a refresh
@@ -37,6 +44,12 @@ module Authly
       generate_refresh_token(client_id, jti, sub, scope, family)
     end
 
+    # The same, remembering the resources of the grant (RFC 8707, `res`), which a refresh may narrow but not widen.
+    # A generator that does not override it issues refresh tokens bound to no resource.
+    def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time, resources : Array(String)) : String
+      generate_refresh_token(client_id, jti, sub, scope, family, family_expires_at)
+    end
+
     abstract def store_token_metadata(jti : String, client_id : String, scope : String, sub : String, expires_at : Time, cert_thumbprint : String? = nil)
   end
 
@@ -55,6 +68,10 @@ module Authly
     end
 
     def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?) : String
+      generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at, act, nil)
+    end
+
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?) : String
       payload = {
         "sub"        => sub,
         "iss"        => @config.issuer,
@@ -66,7 +83,8 @@ module Authly
         "jti"        => jti,
       } of String => (String | Int64 | Bool | Float64 | Hash(String, String) | JSON::Any)
 
-      @config.token_audience.try { |audience| payload["aud"] = audience }
+      @config.token_audience.try { |default| payload["aud"] = default }
+      audience.try { |resources| payload["aud"] = resources }
       act.try { |claim| payload["act"] = claim }
 
       # Add certificate binding if thumbprint is provided
@@ -97,7 +115,11 @@ module Authly
     end
 
     def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time) : String
-      Authly.jwt_encode({
+      generate_refresh_token(client_id, jti, sub, scope, family, family_expires_at, [] of String)
+    end
+
+    def generate_refresh_token(client_id : String, jti : String, sub : String, scope : String, family : String, family_expires_at : Time, resources : Array(String)) : String
+      claims = {
         "jti"        => jti,
         "sub"        => sub,
         "cid"        => client_id,
@@ -109,7 +131,9 @@ module Authly
         "iss"        => @config.issuer,
         "exp"        => {@config.refresh_ttl.from_now, family_expires_at}.min.to_unix,
         "fexp"       => family_expires_at.to_unix,
-      })
+      } of String => String | Int64
+      claims["res"] = resources.join(' ') unless resources.empty?
+      Authly.jwt_encode(claims)
     end
 
     def store_token_metadata(jti : String, client_id : String, scope : String, sub : String, expires_at : Time, cert_thumbprint : String? = nil)
@@ -133,6 +157,11 @@ module Authly
 
     # The `act` claim goes into the stored metadata (`AccessToken`), not into the token.
     def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?) : String
+      Random::Secure.hex(32)
+    end
+
+    # The audience, too, goes into the stored metadata.
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?, audience : JSON::Any?) : String
       Random::Secure.hex(32)
     end
 

@@ -209,13 +209,17 @@ module Authly
       nil
     end
 
-    # The stored metadata as claims; `act` is stored as its JSON text.
+    # The stored metadata as claims; `act`, and an `aud` of several resources, are stored as their JSON text.
     private def claims_of(payload) : Hash(String, JSON::Any)
       claims = {} of String => JSON::Any
       payload.each do |name, value|
-        claims[name.to_s] = name == "act" ? JSON.parse(value.to_s) : JSON.parse(value.to_json)
+        claims[name.to_s] = stored_json?(name, value) ? JSON.parse(value.to_s) : JSON.parse(value.to_json)
       end
       claims
+    end
+
+    private def stored_json?(name, value) : Bool
+      name == "act" || (name == "aud" && value.to_s.starts_with?('['))
     end
   end
 

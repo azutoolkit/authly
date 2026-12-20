@@ -73,6 +73,7 @@ module Authly
 
     # An approval is good for one token, however many requests present the device code at once.
     private def redeem!
+      resources
       raise Error.invalid_grant unless Authly.config.token_store.consume("device-code:#{@device_code}")
       Authly.config.device_code_store.delete(@device_code)
     end

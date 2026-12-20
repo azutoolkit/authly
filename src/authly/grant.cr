@@ -2,6 +2,25 @@ module Authly
   module GrantStrategy
     abstract def authorized? : Bool
 
+    @requested_resources = [] of String
+    @granted_resources : Array(String)? = nil
+
+    # The `resource` parameters of the token request (RFC 8707), set by `Grant` before `authorized?`.
+    def requested_resources=(@requested_resources : Array(String))
+    end
+
+    # The resources the grant was bound to before this request (the authorization code's, the refresh token's),
+    # nil when it was bound to none: a request may narrow them, never widen them.
+    def bound_resources : Array(String)?
+      nil
+    end
+
+    # The resources the token is for, checked (`invalid_target`) the first time it is asked. A grant that uses
+    # something up (a code, a refresh token) asks before it does, so a refused resource costs the client nothing.
+    def resources : Array(String)
+      @granted_resources ||= Resource.grant(client_id, @requested_resources, bound_resources)
+    end
+
     # Who the issued token is about, when the grant identifies someone it can trust:
     # the client for the client credentials grant, the resource owner for grants that
     # authenticated one. Nil leaves the token with an anonymous subject.
@@ -162,6 +181,15 @@ module Authly
       @client_id = args.fetch(:client_id, "").to_s
       @code = args.fetch(:code, "").to_s
       @cert_thumbprint = args[:cert_thumbprint]?.try(&.to_s)
+      @grant_strategy.requested_resources = Resource.parse(resource_values(args[:resource]?))
+    end
+
+    private def resource_values(value) : Array(String)
+      case value
+      when Array  then value.map(&.to_s)
+      when String then [value]
+      else             [] of String
+      end
     end
 
     def token : AccessToken
@@ -181,7 +209,8 @@ module Authly
         strategy.client_id, scope, generate_id_token, @cert_thumbprint, strategy.subject,
         strategy.refresh_family, strategy.refresh_scope, strategy.refresh_family_expires_at, options: @options,
         act: strategy.actor_claim, not_after: strategy.not_after, refresh: strategy.issues_refresh?,
-        issued_token_type: strategy.issued_token_type)
+        issued_token_type: strategy.issued_token_type, resources: strategy.resources,
+        refresh_resources: strategy.bound_resources || strategy.resources)
     end
 
     private def generate_id_token

@@ -9,7 +9,9 @@ module Authly
       challenge = "",
       method = "",
       user_id = "",
-      nonce = ""
+      nonce = "",
+      # The resources of the authorization request (RFC 8707), separated by spaces.
+      resource = ""
 
     def initialize(
       @client_id,
@@ -19,6 +21,7 @@ module Authly
       @method = "",
       @user_id = "",
       @nonce = "",
+      @resource = "",
     )
     end
 
@@ -34,6 +37,7 @@ module Authly
         "scope"        => scope,
         "user_id"      => user_id,
         "redirect_uri" => redirect_uri,
+        "resource"     => resource,
         "iat"          => Time.utc.to_unix,
         "iss"          => Authly.config.issuer,
         "exp"          => Authly.config.code_ttl.from_now.to_unix,

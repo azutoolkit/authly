@@ -100,3 +100,45 @@ Authly.configure do |config|
   }
 end
 ```
+
+`IssuanceOptions` wins over everything below: when it names an `audience`, the token is for that one.
+
+---
+
+## 4. Let Clients Ask for a Resource (RFC 8707)
+
+When one authorization server issues tokens for several APIs, a client can say which API a token is for with the
+`resource` parameter, and the token comes back with that API as its `aud`. An API whose verifier sets an
+`audience` (section 1) then refuses tokens meant for the others, so a token that leaks from one API cannot be
+replayed at another.
+
+List, per client, the resources it may ask for:
+
+```crystal title="src/config/authly.cr"
+Authly.configure do |config|
+  config.resources["web"] = ["https://orders.example.com", "https://files.example.com"]
+  config.resources["release-bot"] = ["https://orders.example.com"]
+end
+```
+
+The client sends `resource` (absolute URIs, repeat the parameter for several) to `/oauth/authorize`, to
+`/oauth/par`, to `/oauth/token`, or to more than one of them:
+
+```http
+POST /oauth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=release-bot&client_secret=...
+&resource=https%3A%2F%2Forders.example.com
+```
+
+- **One resource** becomes `"aud": "https://orders.example.com"`, several become an array. Without `resource` the
+  token keeps the default audience (`access_token_audience` or `base_url`).
+- **An authorization code or refresh token remembers its resources.** The token request may name fewer, never
+  others: `/oauth/token` with a code issued for orders and files may ask for files alone, and the next refresh
+  may ask for orders again. A refused resource does not use up the code or the refresh token.
+- **Anything else is `invalid_target`:** a resource that is not an absolute URI with a host, one with a fragment,
+  one the client is not listed for, and every resource for a client with no entry. The authorization endpoint
+  redirects back with `error=invalid_target`; the token endpoint answers `400`.
+- Token exchange takes `resource` too. The device flow takes it at the token endpoint only.
+
