@@ -136,6 +136,7 @@ describe Authly do
         "cid"    => client_id,
         "exp"    => a_token.expires_at,
         "sub"    => expected_token["sub"],
+        "aud"    => expected_token["aud"],
       })
     end
 

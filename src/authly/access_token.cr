@@ -21,8 +21,14 @@ module Authly
     getter refresh_token : String? = nil
     @[JSON::Field(emit_null: false)]
     getter id_token : String? = nil
+    # The `issued_token_type` of a token exchange (RFC 8693), absent otherwise.
+    @[JSON::Field(emit_null: false)]
+    getter issued_token_type : String? = nil
     @[JSON::Field(ignore: true)]
     getter client_id : String
+    # The token's `act` claim (RFC 8693), when it was issued to an actor for the subject.
+    @[JSON::Field(ignore: true)]
+    getter act : JSON::Any? = nil
 
     def self.jwt(client_id, scope, id_token)
       new(client_id, scope, id_token).to_json
@@ -32,20 +38,25 @@ module Authly
     # `refresh_scope` is the scope the refresh token keeps granting (`scope` when nil), which stays
     # the original one when an access token was narrowed on refresh. `family_expires_at` is the end of that family
     # (a new family ends `refresh_absolute_ttl` from now).
+    # `act` is the token's `act` claim, `not_after` the latest it may expire, `refresh` whether it comes with a
+    # refresh token (nil: as `options` or the configuration say) and `issued_token_type` what the answer calls it.
     def initialize(@client_id : String, @scope : String, @id_token : String? = nil, cert_thumbprint : String? = nil, subject : String? = nil,
-                   family : String? = nil, refresh_scope : String? = nil, family_expires_at : Time? = nil, options : IssuanceOptions? = nil)
+                   family : String? = nil, refresh_scope : String? = nil, family_expires_at : Time? = nil, options : IssuanceOptions? = nil,
+                   *, @act : JSON::Any? = nil, not_after : Time? = nil, refresh : Bool? = nil, @issued_token_type : String? = nil)
       issued_at = Time.utc
       expiry = options.try(&.expires_at) || issued_at + Authly.config.access_ttl
+      not_after.try { |limit| expiry = {expiry, limit}.min }
       @expires_at = expiry.to_unix
       @expires_in = @expires_at - issued_at.to_unix
       raise ArgumentError.new("Expiration must be in the future") unless @expires_in > 0
       @sub = subject || Random::Secure.hex(32)
       @jti = Random::Secure.hex(32)
       generator = TokenGeneratorFactory.create
-      @access_token = generator.generate_access_token(@client_id, @scope, sub, @jti, cert_thumbprint, options, issued_at, expiry)
+      @access_token = generator.generate_access_token(@client_id, @scope, sub, @jti, cert_thumbprint, options, issued_at, expiry, @act)
 
       refresh_jti = Random::Secure.hex(32)
-      if options ? options.issue_refresh? : Authly.config.issue_refresh_tokens?
+      issue_refresh = refresh.nil? ? (options ? options.issue_refresh? : Authly.config.issue_refresh_tokens?) : refresh
+      if issue_refresh
         @refresh_token = generator.generate_refresh_token(
           @client_id, refresh_jti, subject || @client_id, refresh_scope || @scope, family || Random::Secure.hex(16),
           family_expires_at || Authly.config.refresh_absolute_ttl.from_now)
@@ -70,6 +81,8 @@ module Authly
       access_payload["token_type"] = "access_token"
       Authly.config.token_audience.try { |audience| access_payload["aud"] = audience }
       access_payload["jti"] = @jti
+      # The store keeps scalars: the claim is kept as its JSON text (`OpaqueToken#active_claims` reads it back).
+      @act.try { |claim| access_payload["act"] = claim.to_json }
 
       # Add certificate thumbprint if provided
       if cert_thumbprint

@@ -122,6 +122,7 @@ module Authly
         "cid"    => token.client_id,
         "exp"    => token.expires_at,
         "sub"    => token.sub,
+        "aud"    => Authly.config.token_audience,
       })
     end
 

@@ -23,7 +23,7 @@ module Authly
     # Trusted host callback; never populated from OAuth request parameters.
     property issuance_options : Proc(String, String, IssuanceOptions)? = nil
     property? issue_refresh_tokens : Bool = true
-    property grant_types : Array(String) = %w[authorization_code client_credentials password refresh_token implicit urn:ietf:params:oauth:grant-type:device_code challenge_response urn:ietf:params:oauth:grant-type:challenge social urn:ietf:params:oauth:grant-type:social]
+    property grant_types : Array(String) = %w[authorization_code client_credentials password refresh_token implicit urn:ietf:params:oauth:grant-type:device_code challenge_response urn:ietf:params:oauth:grant-type:challenge social urn:ietf:params:oauth:grant-type:social urn:ietf:params:oauth:grant-type:token-exchange]
     property signing_key_id : String? = nil
     property verification_keys : Hash(String, String) = {} of String => String
 
@@ -46,6 +46,11 @@ module Authly
     property refresh_absolute_ttl : Time::Span = 30.days
     property code_ttl : Time::Span = 5.minutes
     property access_ttl : Time::Span = 1.hour
+    # The longest a token issued by token exchange (RFC 8693) lives; never past the token it was exchanged for.
+    property token_exchange_ttl : Time::Span = 15.minutes
+    # Whether an agent may act for a person, for a subject token without a `may_act` claim (RFC 8693 token
+    # exchange). Unset, nobody may: a client allowed the grant type still needs this, or `may_act` in the token.
+    property may_act : Proc(MayActRequest, Bool)? = nil
     property owners : AuthorizableOwner = Owners.new
     property clients : AuthorizableClient = Clients.new
     property token_store : TokenStore = InMemoryStore.new

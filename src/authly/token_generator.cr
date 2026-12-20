@@ -7,6 +7,13 @@ module Authly
       generate_access_token(client_id, scope, sub, jti, cert_thumbprint)
     end
 
+    # The same, with an `act` claim (RFC 8693: who acts for the subject). A generator that does not override it
+    # cannot issue a delegated token, and refuses one.
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?) : String
+      raise Error.unsupported_token_type if act
+      generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at)
+    end
+
     abstract def generate_refresh_token(client_id : String, jti : String) : String
 
     # A refresh token that remembers who it was issued for, so the access token a refresh
@@ -44,6 +51,10 @@ module Authly
     end
 
     def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time) : String
+      generate_access_token(client_id, scope, sub, jti, cert_thumbprint, options, issued_at, expires_at, nil)
+    end
+
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?) : String
       payload = {
         "sub"        => sub,
         "iss"        => @config.issuer,
@@ -53,9 +64,10 @@ module Authly
         "exp"        => expires_at.to_unix,
         "scope"      => scope,
         "jti"        => jti,
-      } of String => (String | Int64 | Bool | Float64 | Hash(String, String))
+      } of String => (String | Int64 | Bool | Float64 | Hash(String, String) | JSON::Any)
 
       @config.token_audience.try { |audience| payload["aud"] = audience }
+      act.try { |claim| payload["act"] = claim }
 
       # Add certificate binding if thumbprint is provided
       if cert_thumbprint
@@ -116,6 +128,11 @@ module Authly
     end
 
     def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time) : String
+      Random::Secure.hex(32)
+    end
+
+    # The `act` claim goes into the stored metadata (`AccessToken`), not into the token.
+    def generate_access_token(client_id : String, scope : String, sub : String, jti : String, cert_thumbprint : String?, options : IssuanceOptions?, issued_at : Time, expires_at : Time, act : JSON::Any?) : String
       Random::Secure.hex(32)
     end
 

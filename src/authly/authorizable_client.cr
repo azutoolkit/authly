@@ -34,6 +34,9 @@ module Authly
       false
     end
 
+    # Whether the client may use `grant_type` (every grant asks before it issues a token).
+    abstract def allowed_grant_type?(client_id : String, grant_type : String) : Bool
+
     def verify_challenge_response?(
       challenge : String,
       response : String,

@@ -52,8 +52,8 @@ module Authly::AuthorizableClient
   abstract def authorized?(client_id : String, client_secret : String)
   abstract def allowed_scopes?(client_id : String, scopes : String) : Bool
 
-  # Not declared, but every grant calls it: a custom client store must define it.
-  def allowed_grant_type?(client_id : String, grant_type : String) : Bool
+  # Every grant asks it before it issues a token.
+  abstract def allowed_grant_type?(client_id : String, grant_type : String) : Bool
 
   def valid_client?(client_id : String) : Bool
   def client_public_key(client_id : String) : String?
@@ -206,6 +206,49 @@ end
 ```
 {% endtab %}
 {% endtabs %}
+
+---
+
+## Token Exchange (`Authly::TokenExchange`, RFC 8693)
+
+The grant `urn:ietf:params:oauth:grant-type:token-exchange` trades a person's access token for a delegated one
+whose `act` claim names the agent acting for them. The recipe is in
+[Delegate to Agents with Token Exchange](../how-to/delegate-to-agents.md).
+
+<!-- skip: signatures, not a program -->
+```crystal title="src/authly/grants/token_exchange.cr"
+class Authly::TokenExchange
+  include GrantStrategy
+
+  GRANT_TYPE        = "urn:ietf:params:oauth:grant-type:token-exchange"
+  ACCESS_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:access_token"
+  JWT_TOKEN_TYPE    = "urn:ietf:params:oauth:token-type:jwt"
+  MAX_ACTORS        = 8
+
+  def initialize(client_id : String, client_secret : String, subject_token : String, subject_token_type : String,
+                 actor_token = "", actor_token_type = "", requested_token_type = "", scope = "")
+end
+
+# What `Configuration#may_act` is asked.
+record Authly::MayActRequest, subject : String, actor : String, client_id : String, scopes : Array(String)
+
+module Authly::GrantStrategy
+  # Hooks a grant overrides to shape the token (token exchange does):
+  def actor_claim : JSON::Any?      # the `act` claim (nil)
+  def not_after : Time?             # the latest the token may expire (nil)
+  def issues_refresh? : Bool?       # nil: as the configuration says
+  def issued_token_type : String?   # added to the answer (nil)
+  def id_token? : Bool              # whether an `openid` scope gets an ID token (true)
+end
+
+module Authly::TokenStrategy
+  # The claims of an active access token, nil otherwise. A custom strategy that does not override it can
+  # exchange no token.
+  def active_claims(token : String) : Hash(String, JSON::Any)?
+end
+```
+
+`IssuanceOptions` reserves the `act` claim; `may_act` may be set there, as the `sub` of the one actor allowed.
 
 ---
 

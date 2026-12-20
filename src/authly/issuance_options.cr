@@ -2,7 +2,7 @@ module Authly
   alias AdditionalClaim = String | Int64 | Bool | Float64
 
   struct IssuanceOptions
-    RESERVED = %w[iss sub aud cid jti iat exp nbf scope token_type cnf]
+    RESERVED = %w[iss sub aud cid jti iat exp nbf scope token_type cnf act]
     getter audience : String
     getter expires_at : Time
     getter additional_claims : Hash(String, AdditionalClaim)

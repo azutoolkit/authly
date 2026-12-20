@@ -23,6 +23,10 @@ module Authly
       subject_token = params.fetch("subject_token", params.fetch("access_token", ""))
       id_token = params.fetch("id_token", "")
       scope = params["scope"]?
+      subject_token_type = params.fetch("subject_token_type", "")
+      actor_token = params.fetch("actor_token", "")
+      actor_token_type = params.fetch("actor_token_type", "")
+      requested_token_type = params.fetch("requested_token_type", "")
 
       # Extract certificate thumbprint for mTLS binding
       cert_thumbprint = extract_certificate_thumbprint(context)
@@ -44,6 +48,10 @@ module Authly
         algorithm: algorithm,
         provider: provider,
         subject_token: subject_token,
+        subject_token_type: subject_token_type,
+        actor_token: actor_token,
+        actor_token_type: actor_token_type,
+        requested_token_type: requested_token_type,
         id_token: id_token,
         scope: scope,
         cert_thumbprint: cert_thumbprint,

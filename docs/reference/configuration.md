@@ -27,7 +27,8 @@ All settings can be inspected at runtime via `Authly.config.<property>` and rese
 | `algorithm` | `JWT::Algorithm` | `JWT::Algorithm::HS256` | JWT signing and verification algorithm. |
 | `token_strategy` | `Symbol` | `:jwt` | Token representation strategy: `:jwt` or `:opaque`. |
 | `issue_refresh_tokens` (`issue_refresh_tokens?`) | `Bool` | `true` | Whether `AccessToken` issues a `refresh_token` by default. |
-| `grant_types` | `Array(String)` | `%w[authorization_code client_credentials password refresh_token implicit urn:ietf:params:oauth:grant-type:device_code challenge_response urn:ietf:params:oauth:grant-type:challenge]` | Enabled OAuth2 grant types. |
+| `grant_types` | `Array(String)` | `%w[authorization_code client_credentials password refresh_token implicit urn:ietf:params:oauth:grant-type:device_code challenge_response urn:ietf:params:oauth:grant-type:challenge social urn:ietf:params:oauth:grant-type:social urn:ietf:params:oauth:grant-type:token-exchange]` | Enabled OAuth2 grant types. A client still uses only the grants its own list names. |
+| `may_act` | `Proc(MayActRequest, Bool)?` | `nil` | Token exchange: whether the actor may act for the subject, for a subject token without a `may_act` claim. Unset, every exchange is refused. See [Delegate to Agents](../how-to/delegate-to-agents.md). |
 
 ---
 
@@ -36,6 +37,7 @@ All settings can be inspected at runtime via `Authly.config.<property>` and rese
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `access_ttl` | `Time::Span` | `1.hour` | Access token lifetime (`expires_in`). |
+| `token_exchange_ttl` | `Time::Span` | `15.minutes` | Longest lifetime of a token issued by token exchange; never past the subject token's `exp`. |
 | `refresh_ttl` | `Time::Span` | `1.day` | Individual refresh token lifetime. |
 | `refresh_absolute_ttl` | `Time::Span` | `30.days` | Maximum lifetime of an entire refresh token rotation family (`fexp`). |
 | `code_ttl` | `Time::Span` | `5.minutes` | Authorization code lifetime. |

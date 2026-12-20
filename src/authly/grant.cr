@@ -37,6 +37,31 @@ module Authly
       nil
     end
 
+    # Whether the token may come with an ID token (a token exchange issues none: nobody signed in).
+    def id_token? : Bool
+      true
+    end
+
+    # Whether to issue a refresh token, when the grant decides it (nil: the configuration does).
+    def issues_refresh? : Bool?
+      nil
+    end
+
+    # The `issued_token_type` of the answer (RFC 8693), nil for grants that do not exchange tokens.
+    def issued_token_type : String?
+      nil
+    end
+
+    # The latest the token may expire, when the grant limits it (a token exchange: never past the subject token).
+    def not_after : Time?
+      nil
+    end
+
+    # The token's `act` claim (RFC 8693), when the grant issues one.
+    def actor_claim : JSON::Any?
+      nil
+    end
+
     # The identifier an owner carries in its ID token, which is what the `sub` of its access
     # tokens must match; the username when the owner store cannot say.
     private def owner_subject(username : String) : String
@@ -107,6 +132,17 @@ module Authly
           scope: args.fetch(:scope, "").to_s,
           grant_type: grant_type,
         )
+      when TokenExchange::GRANT_TYPE
+        TokenExchange.new(
+          client_id: args.fetch(:client_id, "").to_s,
+          client_secret: args.fetch(:client_secret, "").to_s,
+          subject_token: args.fetch(:subject_token, "").to_s,
+          subject_token_type: args.fetch(:subject_token_type, "").to_s,
+          actor_token: args.fetch(:actor_token, "").to_s,
+          actor_token_type: args.fetch(:actor_token_type, "").to_s,
+          requested_token_type: args.fetch(:requested_token_type, "").to_s,
+          scope: args.fetch(:scope, "").to_s,
+        )
       else
         raise Error.unsupported_grant_type
       end
@@ -140,12 +176,16 @@ module Authly
     end
 
     private def access_token
+      strategy = @grant_strategy
       AccessToken.new(
-        @grant_strategy.client_id, scope, generate_id_token, @cert_thumbprint, @grant_strategy.subject,
-        @grant_strategy.refresh_family, @grant_strategy.refresh_scope, @grant_strategy.refresh_family_expires_at, options: @options)
+        strategy.client_id, scope, generate_id_token, @cert_thumbprint, strategy.subject,
+        strategy.refresh_family, strategy.refresh_scope, strategy.refresh_family_expires_at, options: @options,
+        act: strategy.actor_claim, not_after: strategy.not_after, refresh: strategy.issues_refresh?,
+        issued_token_type: strategy.issued_token_type)
     end
 
     private def generate_id_token
+      return unless @grant_strategy.id_token?
       return unless scope.split.includes?("openid")
 
       if !@code.empty? && @grant_strategy.is_a?(AuthorizationCode)

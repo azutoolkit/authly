@@ -30,3 +30,7 @@ These guides show you how to solve specific problems in production—such as con
 {% content-ref url="social-sign-in.md" %}
 [social-sign-in.md](social-sign-in.md)
 {% endcontent-ref %}
+
+{% content-ref url="delegate-to-agents.md" %}
+[delegate-to-agents.md](delegate-to-agents.md)
+{% endcontent-ref %}
