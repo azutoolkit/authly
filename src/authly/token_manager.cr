@@ -7,6 +7,21 @@ module Authly
     # Whether the token was issued to the client `client_id` (its `cid`; an opaque refresh token
     # stored before it carried one names its client in `sub`).
     abstract def issued_to?(token : String, client_id : String) : Bool
+
+    # The claims of `token` when it is an active access token (not a refresh token, not revoked, not expired),
+    # nil otherwise. Token exchange reads the subject and actor tokens with it. A strategy that does not override
+    # it knows no active token, so it can exchange none.
+    def active_claims(token : String) : Hash(String, JSON::Any)?
+      nil
+    end
+  end
+
+  # What introspection adds for an active token beyond `active`, `scope`, `cid`, `exp` and `sub`.
+  module IntrospectionClaims
+    def self.merge(answer : Hash(String, String | Int64 | Bool | JSON::Any), claims : Hash(String, JSON::Any))
+      {"act", "aud"}.each { |name| claims[name]?.try { |value| answer[name] = value } }
+      answer
+    end
   end
 
   class TokenStrategyFactory
@@ -88,15 +103,24 @@ module Authly
       end
 
       # Return authly access token
-      {
+      answer = {
         "active" => true,
         "scope"  => payload["scope"].as_s,
         "cid"    => payload["cid"].as_s,
         "exp"    => payload["exp"].as_i64,
         "sub"    => payload["sub"].as_s,
-      }
+      } of String => String | Int64 | Bool | JSON::Any
+      IntrospectionClaims.merge(answer, payload.as_h)
     rescue JWT::DecodeError
       {"active" => false}
+    end
+
+    def active_claims(token : String) : Hash(String, JSON::Any)?
+      claims, _header = Authly.jwt_decode(token)
+      return unless valid?(token)
+      claims.as_h?
+    rescue JWT::DecodeError
+      nil
     end
   end
 
@@ -164,17 +188,34 @@ module Authly
       cid_value = payload["cid"]
       sub_value = payload["sub"]
 
-      {
+      answer = {
         "active" => true,
         "scope"  => scope_value.is_a?(String) ? scope_value : scope_value.to_s,
         "cid"    => cid_value.is_a?(String) ? cid_value : cid_value.to_s,
         "exp"    => exp,
         "sub"    => sub_value.is_a?(String) ? sub_value : sub_value.to_s,
-      }
+      } of String => String | Int64 | Bool | JSON::Any
+      IntrospectionClaims.merge(answer, claims_of(payload))
     rescue Error
       {"active" => false}
     rescue
       {"active" => false}
+    end
+
+    def active_claims(token : String) : Hash(String, JSON::Any)?
+      return unless valid?(token)
+      token_store.fetch(token).try { |payload| claims_of(payload) }
+    rescue Error | KeyError | ArgumentError
+      nil
+    end
+
+    # The stored metadata as claims; `act` is stored as its JSON text.
+    private def claims_of(payload) : Hash(String, JSON::Any)
+      claims = {} of String => JSON::Any
+      payload.each do |name, value|
+        claims[name.to_s] = name == "act" ? JSON.parse(value.to_s) : JSON.parse(value.to_json)
+      end
+      claims
     end
   end
 
@@ -211,6 +252,10 @@ module Authly
 
     def issued_to?(token : String, client_id : String) : Bool
       token_manager.issued_to?(token, client_id)
+    end
+
+    def active_claims(token : String) : Hash(String, JSON::Any)?
+      token_manager.active_claims(token)
     end
   end
 end

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- OAuth 2.0 Token Exchange (RFC 8693) for delegation: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`
+  (`Authly::TokenExchange`) trades a person's access token for one whose `sub` is still the person and whose `act`
+  claim names the agent acting for them (the client, or the `sub` of an `actor_token` issued to it), nesting any
+  earlier `act`. Nobody may act for anyone until the subject token's `may_act` claim or `config.may_act` says so. The
+  scope stays inside the subject token's, the lifetime is `config.token_exchange_ttl` (15 minutes) and never past the
+  subject token, and the answer has `issued_token_type` but no refresh or ID token. Introspection returns `act` and
+  `aud`. See `docs/how-to/delegate-to-agents.md`.
+- `TokenStrategy#active_claims` and the `GrantStrategy` hooks `actor_claim`, `not_after`, `issues_refresh?`,
+  `issued_token_type` and `id_token?`.
+
+### Changed
+
+- `AuthorizableClient#allowed_grant_type?` is declared `abstract` (every grant already called it, so a custom store
+  had to define it). `IssuanceOptions` reserves the `act` claim.
+
 ### Security
 
 - Social sign-in verifies ID tokens. They were only base64-decoded: a made-up token posted to

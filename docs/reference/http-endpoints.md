@@ -96,6 +96,7 @@ Exchanges an authorization grant for an `AccessToken`.
 | `refresh_token` | `refresh_token`, `client_id`, `client_secret` | `scope` (may only narrow original scope) |
 | `urn:ietf:params:oauth:grant-type:device_code` | `device_code`, `client_id`, `client_secret` | — |
 | `challenge_response` / `urn:ietf:params:oauth:grant-type:challenge` | `client_id`, `challenge_id`, `response` | `client_secret`, `scope`, `key_id`, `algorithm` |
+| `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693) | `client_id`, `client_secret`, `subject_token`, `subject_token_type` | `scope` (inside the subject token's), `actor_token` + `actor_token_type`, `requested_token_type` (`urn:ietf:params:oauth:token-type:access_token` only) |
 
 ### Success Response (`200 OK`, `Cache-Control: no-store`)
 ```json
@@ -112,7 +113,7 @@ Exchanges an authorization grant for an `AccessToken`.
 ```
 
 {% hint style="info" %}
-`refresh_token` and `id_token` are omitted from the JSON payload when `nil`.
+`refresh_token` and `id_token` are omitted from the JSON payload when `nil`. A token exchange answers with neither, and adds `"issued_token_type": "urn:ietf:params:oauth:token-type:access_token"`; its token carries an `act` claim (see [Delegate to Agents](../how-to/delegate-to-agents.md)).
 {% endhint %}
 
 ---
@@ -137,7 +138,7 @@ Both endpoints require client authentication (`client_secret_basic` or `client_s
 {% tabs %}
 {% tab title="POST /oauth/introspect" %}
 - Form param: `token` (required).
-- Returns `200 OK` with `{"active": true, "scope": "...", "cid": "...", "exp": 1700000000, "sub": "..."}` or `{"active": false}`.
+- Returns `200 OK` with `{"active": true, "scope": "...", "cid": "...", "exp": 1700000000, "sub": "..."}` or `{"active": false}`. An active token's `aud` and `act` (RFC 8693: who acts for `sub`) are added when it has them.
 {% endtab %}
 
 {% tab title="POST /oauth/revoke" %}
