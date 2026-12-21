@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 20
 
     container:
-      image: crystallang/crystal:1.22.1
+      image: crystallang/crystal:1.22.3
 
     steps:
       - uses: actions/checkout@v4
