@@ -1,12 +1,12 @@
 name: Crystal CI
 
 # Runs on pushes to master (and by hand). A push that touches only Markdown (README.md and docs/ excepted: their
-# examples are type-checked) or the licence skips the whole workflow,
-# release included: there is nothing to test and nothing to release.
+# examples are type-checked) or the licence skips the build and the release (see the `changes` job):
+# there is nothing to test and nothing to release.
 on:
   push:
-    branches: [master]
-    paths-ignore: ["*.md", "!README.md", "LICENSE", ".github/ISSUE_TEMPLATE/**", ".github/*.md"]
+    # vintage/landing/**: the commit Vintage would land, pushed there to be tested first. Nothing is released from it.
+    branches: [master, "vintage/landing/**"]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # What the push changed. A path is code unless it is listed here as documentation or ignorable, so a path nobody
+  # classified runs the tests. A manual run, a new or force-pushed ref and an API error run them too.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+        run: |
+          code=false; files=""
+          # A landing branch is new, so it has no `before`: what it changes is its difference from master.
+          case "$REF" in refs/heads/vintage/landing/*) BEFORE=master ;; esac
+          if [ "$EVENT" = push ] && [ -n "${BEFORE//0/}" ]; then
+            files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || files=""
+          fi
+          # GitHub lists at most 300 files of a comparison: a longer list is incomplete, so everything runs.
+          [ "$(grep -c . <<< "$files")" -ge 300 ] && files=""
+          if [ -z "$files" ]; then
+            code=true
+          else
+            while IFS= read -r f; do
+              case "$f" in
+                README.md) code=true ;;
+                .github/ISSUE_TEMPLATE/*|.github/*.md|LICENSE) ;;
+                */*) code=true ;;
+                *.md) ;;
+                *) code=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "code=$code"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -56,6 +99,21 @@ jobs:
       - name: Run Specs
         run: crystal spec
 
+  # The one check Vintage waits for before it lands a change ("Checks that must pass" in the repository's settings).
+  # It ends last, so a change cannot land after the quick jobs have passed and before the slow ones have reported.
+  # A job the diff skipped does not hold it back.
+  ci-passed:
+    name: ci-passed
+    needs: [changes, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
+
   # Every push that passes the build is a release: the job writes the version into shard.yml, commits it to master,
   # tags that commit and creates the GitHub release. If master is protected, set the RELEASE_TOKEN secret to a token
   # that may push to it (without it the job uses GITHUB_TOKEN). The bump commit carries [skip ci].
@@ -65,6 +123,7 @@ jobs:
     needs: [build]
     if: >-
       github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
       !contains(github.event.head_commit.message, 'chore: bump version')
     permissions:
       contents: write
