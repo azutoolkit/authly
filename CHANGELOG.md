@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-20
+
 ### Added
 
 - DPoP (RFC 9449): a token request with a `DPoP` proof gets tokens bound to the proof's key. The access token
@@ -15,12 +17,27 @@
   proof. Discovery announces `dpop_signing_alg_values_supported`; introspection returns `cnf` and
   `"token_type": "DPoP"`. Nonces are not supported yet. See `docs/how-to/fapi-and-advanced-security.md`.
 
+### Changed
+
+- An opaque token's stored `cnf` is the claim's JSON (`{"x5t#S256":"…"}`, and `jkt` for DPoP), as a JWT carries it,
+  instead of the bare certificate thumbprint.
+- `POST /oauth/token` with `grant_type=refresh_token` takes `resource` and answers `token_type` and `expires_in` too.
+
+## [2.2.0] - 2026-12-20
+
+### Added
+
 - Resource indicators (RFC 8707): `resource` (repeatable) on `/oauth/authorize`, `/oauth/par` and every grant at
   `/oauth/token` names where the token will be used and becomes its `aud` (a string, or an array for several).
   `config.resources` lists what each client may ask for; anything else, or a resource that is not an absolute URI
   without a fragment, is `invalid_target`. An authorization code and a refresh token (`res`) remember their
   resources: a token request may narrow them, never widen them, and a refused one uses neither up. See
   `docs/how-to/protect-resource-apis.md`.
+
+## [2.1.0] - 2026-12-20
+
+### Added
+
 - OAuth 2.0 Token Exchange (RFC 8693) for delegation: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`
   (`Authly::TokenExchange`) trades a person's access token for one whose `sub` is still the person and whose `act`
   claim names the agent acting for them (the client, or the `sub` of an `actor_token` issued to it), nesting any
@@ -33,11 +50,10 @@
 
 ### Changed
 
-- An opaque token's stored `cnf` is the claim's JSON (`{"x5t#S256":"…"}`, and `jkt` for DPoP), as a JWT carries it,
-  instead of the bare certificate thumbprint.
-- `POST /oauth/token` with `grant_type=refresh_token` takes `resource` and answers `token_type` and `expires_in` too.
 - `AuthorizableClient#allowed_grant_type?` is declared `abstract` (every grant already called it, so a custom store
   had to define it). `IssuanceOptions` reserves the `act` claim.
+
+## [2.0.0] - 2026-12-16
 
 ### Security
 
@@ -59,6 +75,21 @@
 - The redirect flow must end in the browser that started it (an `HttpOnly` cookie, `config.social_bind_browser`), which
   stops a callback URL made for one account from signing someone else in to it. The PKCE verifier is no longer carried
   in the `state` parameter, where the browser and the provider could read it.
+
+### Fixed
+
+- Device code tokens carry the scope the device asked for and the owner approved; they were issued with an empty
+  scope. `POST /device/code` answers `400 invalid_scope` for a scope the client may not request (**a client without
+  `read` must now send `scope`**: the default is still `read`), the token endpoint reads the scope only once the device
+  code is known to be this client's, unexpired and approved, and an `openid` device token's ID token is asked of the
+  owner store by the name that approved the device.
+- `shard.yml` declares `ed25519` and requires `jwt ~> 2.1`: with the unpinned `jwt`, a fresh `shards install` resolved
+  jwt 2.1.0, which no longer brings `ed25519`, and Authly did not compile.
+
+## [1.3.6] - 2026-10-26
+
+### Security
+
 - `/introspect` and `/revoke` require client authentication (HTTP Basic or `client_id`/`client_secret` in the form,
   RFC 7662 and RFC 7009); without it they answer `401 invalid_client`. A client revokes only its own tokens: another
   client's token is left alone behind the same `200`. **Callers that did not authenticate must now send credentials.**
@@ -70,21 +101,21 @@
 
 ### Fixed
 
-- Device code tokens carry the scope the device asked for and the owner approved; they were issued with an empty
-  scope. `POST /device/code` answers `400 invalid_scope` for a scope the client may not request (**a client without
-  `read` must now send `scope`**: the default is still `read`), the token endpoint reads the scope only once the device
-  code is known to be this client's, unexpired and approved, and an `openid` device token's ID token is asked of the
-  owner store by the name that approved the device.
-- `shard.yml` declares `ed25519` and requires `jwt ~> 2.1`: with the unpinned `jwt`, a fresh `shards install` resolved
-  jwt 2.1.0, which no longer brings `ed25519`, and Authly did not compile.
 - `/oauth/introspect` and `/oauth/revoke`, the paths the discovery document advertises, are served (only `/introspect`
   and `/revoke` were)
+
+## [1.3.5] - 2026-10-26
+
+### Fixed
+
 - Specs: the per-example configuration restore now also copies the client list, so `Authly.config.clients << ...` no
   longer leaks into later examples. The contents of the stores and limiters are still shared between examples; assign a
   fresh one first (`DeviceSpec.fresh`). A new spec covers the 503 the device page answers when a decision cannot be saved
 - README: the paragraph on shared source addresses is split into registration (nil source: one key, `unknown`) and the
   device page (nil source: counted by account only; every lookup counts, so a shared proxy address locks everyone out
   after `device_attempt_limit` lookups)
+
+## [1.3.4] - 2026-10-26
 
 ### Changed
 
