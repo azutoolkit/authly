@@ -19,6 +19,7 @@ All OAuth2 protocol errors inherit from `Authly::Error(Code) < Exception`, carry
 | `Error.invalid_scope` | `:invalid_scope` | `400` | `"Invalid scope value in the request"` |
 | `Error.invalid_target` | `:invalid_target` | `400` | `"The requested resource is invalid, unknown, or not allowed for this client"` (RFC 8707) |
 | `Error.invalid_dpop_proof` | `:invalid_dpop_proof` | `400` | `"The DPoP proof is missing, invalid or was used before"` (RFC 9449) |
+| `Error.use_dpop_nonce` | `:use_dpop_nonce` | `400` | `"The DPoP proof must carry the nonce of the DPoP-Nonce header"` (RFC 9449, with `config.require_dpop_nonce`) |
 | `Error.invalid_redirect_uri` | `:invalid_redirect_uri` | `400` | `"Invalid redirect uri"` |
 | `Error.invalid_state` | `:invalid_state` | `400` | `"Invalid state"` |
 | `Error.invalid_response_type` | `:invalid_response_type` | `400` | `"The response type is invalid."` |
@@ -46,5 +47,6 @@ All OAuth2 protocol errors inherit from `Authly::Error(Code) < Exception`, carry
 | Invalid signature, expired, revoked, wrong `aud`/`iss`, or refresh token | `401` | `Bearer realm="<realm>", error="invalid_token"` | `{"error":"invalid_token","error_description":"The access token is invalid, expired or revoked"}` |
 | DPoP-bound token (`cnf.jkt`) sent with the `Bearer` scheme, or a bearer token with the `DPoP` scheme | `401` | `Bearer realm="<realm>", error="invalid_token"` | `{"error":"invalid_token","error_description":"The access token is invalid, expired or revoked"}` |
 | `DPoP` scheme (with `dpop_url:`) and a proof that is missing, invalid, used before, or by another key | `401` | `DPoP realm="<realm>", error="invalid_dpop_proof", algs="ES256 EdDSA"` | `{"error":"invalid_dpop_proof","error_description":"The DPoP proof is missing, invalid or was used before"}` |
+| `DPoP` scheme and a proof without a current nonce, with `config.require_dpop_nonce` | `401` | `DPoP realm="<realm>", error="use_dpop_nonce", algs="ES256 EdDSA"`, and a nonce in `DPoP-Nonce` | `{"error":"use_dpop_nonce","error_description":"The DPoP proof must carry the nonce of the DPoP-Nonce header"}` |
 | Token lacks required scope | `403` | `Bearer realm="<realm>", error="insufficient_scope", scope="<scopes>"` | `{"error":"insufficient_scope","error_description":"The access token does not grant the required scope"}` |
 | `TokenStore` raises `Authly::StoreUnavailable` or `IO::Error` | `503` | *(none; `Retry-After: 1`)* | `{"error":"temporarily_unavailable","error_description":"The token store is unavailable"}` |

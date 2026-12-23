@@ -3,6 +3,8 @@ module Authly
     IGNORED_PARAMS = ["user_id", "consent", "client_secret"]
 
     def self.handle(context)
+      DPoP.offer_nonce(context)
+
       # Extract and authenticate client
       client_id, client_secret = ClientAuthentication.credentials(context)
 
@@ -78,6 +80,8 @@ module Authly
       # Every `resource` (RFC 8707), which the loop above would cut down to the last one
       stored_params["resource"] = params.fetch_all("resource").join(' ') if params.has_key?("resource")
 
+      stored_params["dpop_jkt"] = dpop_key(context)
+
       # Ensure client_id is stored
       stored_params["client_id"] = client_id
 
@@ -101,10 +105,22 @@ module Authly
         error_description: e.message,
       }.to_json)
     rescue e : Exception
+      # The message may name a store's address: it is logged, never sent
+      Log.error(exception: e) { "Pushed authorization request failed" }
       ResponseHelper.write(context, 500, "application/json", {
         error:             "server_error",
-        error_description: e.message,
+        error_description: "The pushed authorization request could not be processed",
       }.to_json)
+    end
+
+    # The DPoP key the code will be bound to: the `dpop_jkt` parameter's, the proof's, or both when they agree (RFC 9449
+    # section 10.1); empty for none.
+    private def self.dpop_key(context) : String
+      asked = context.request.form_params.fetch_all("dpop_jkt").join(' ').presence
+      proven = DPoP.request_key(context)
+      return proven || "" unless asked
+      raise Error.invalid_request unless DPoP.thumbprint?(asked) && (proven.nil? || proven == asked)
+      asked
     end
 
     # Generate a unique request_uri following RFC 9126 format

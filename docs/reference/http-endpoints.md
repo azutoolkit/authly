@@ -45,6 +45,7 @@ icon: globe
 - `request_uri` (optional, or required when `require_par = true`): PAR URI from `POST /oauth/par`.
 - `response_mode` (optional): `"query"`, `"fragment"`, `"form_post"`, `"query.jwt"`, `"fragment.jwt"`, `"form_post.jwt"`, or `"jwt"`.
 - `resource` (optional, repeatable): RFC 8707 resource indicator, an absolute URI the client is allowed in `config.resources`. Kept in the code; the token is for it (`aud`). Otherwise the endpoint redirects with `error=invalid_target`.
+- `dpop_jkt` (optional): RFC 9449 thumbprint of the client's DPoP key. The code is redeemed only with a proof by that key.
 {% endtab %}
 
 {% tab title="POST /oauth/authorize" %}
@@ -92,7 +93,10 @@ Exchanges an authorization grant for an `AccessToken`.
 A request with a `DPoP` header (a proof for `POST` and `<base_url>/oauth/token`) gets tokens bound to the proof's
 key: the access token carries `cnf.jkt` and the answer says `"token_type": "DPoP"`, and the refresh token carries
 `jkt`, so redeeming it takes a proof by the same key. A proof that fails a check is `400 invalid_dpop_proof`, and so
-is a request without one when `config.require_dpop` is set. See
+is a request without one when `config.require_dpop` is set. With `config.require_dpop_nonce`, a proof without a current
+nonce is `400 use_dpop_nonce`, and every answer carries one in `DPoP-Nonce`. A code issued for a `dpop_jkt` takes a proof
+by that key (`400 invalid_grant` otherwise). `POST /oauth/par` takes a proof too, for its own URL, and binds the code to
+its key. See
 [Bind Tokens to a Client Key](../how-to/fapi-and-advanced-security.md#5-bind-tokens-to-a-client-key-dpop--rfc-9449).
 
 ### Parameters by `grant_type`
@@ -164,7 +168,7 @@ Both endpoints require client authentication (`client_secret_basic` or `client_s
 
 ## 6. `GET /oauth/userinfo`
 
-Requires `Authorization: Bearer <access_token>`, or for a token bound to a DPoP key `Authorization: DPoP <access_token>` with a `DPoP` proof for `GET <base_url>/oauth/userinfo` (`401 invalid_dpop_proof` otherwise; such a token sent as `Bearer` is `401 invalid_token`). Returns claims filtered by the access token's granted scopes (`openid`, `profile`, `email`, `address`, `phone`).
+Requires `Authorization: Bearer <access_token>`, or for a token bound to a DPoP key `Authorization: DPoP <access_token>` with a `DPoP` proof for `GET <base_url>/oauth/userinfo` (`401 invalid_dpop_proof` otherwise, or `401 use_dpop_nonce` with `config.require_dpop_nonce`; such a token sent as `Bearer` is `401 invalid_token`). Returns claims filtered by the access token's granted scopes (`openid`, `profile`, `email`, `address`, `phone`).
 
 ---
 

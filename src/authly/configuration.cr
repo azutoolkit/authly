@@ -122,6 +122,11 @@ module Authly
     property dpop_proof_ttl : Time::Span = 5.minutes
     property? require_dpop : Bool = false
     property dpop_replay_limiter : AttemptLimiter = InMemoryAttemptLimiter.new
+    # Whether a DPoP proof must carry a nonce the server gave out in `DPoP-Nonce`, how long one is good for, and the
+    # secret it is signed with (nil or empty: `secret_key`). Nodes that answer for one address must share that secret.
+    property? require_dpop_nonce : Bool = false
+    property dpop_nonce_ttl : Time::Span = 5.minutes
+    property dpop_nonce_secret : String? = nil
 
     # Pushed Authorization Requests (PAR)
     property par_store : PARStore = InMemoryPARStore.new

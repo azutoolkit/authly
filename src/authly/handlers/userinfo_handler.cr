@@ -35,10 +35,7 @@ module Authly
       end
 
       if refusal = binding_refusal(context, token_match[1], access_token)
-        ResponseHelper.write(context, 401, "application/json", {
-          error:             refusal,
-          error_description: refusal == "invalid_dpop_proof" ? "The DPoP proof is missing, invalid or was used before" : "Token is invalid or expired",
-        }.to_json)
+        refuse_binding(context, refusal)
         return
       end
 
@@ -75,10 +72,26 @@ module Authly
       return "invalid_token" unless dpop == !DPoP.bound_key(claims).nil?
       return unless dpop
 
+      DPoP.offer_nonce(context)
       DPoP.verify_resource_request(context.request, token, claims, DPoP.request_url(context.request, Authly.config.base_url))
       nil
+    rescue DPoP::NonceRequired
+      "use_dpop_nonce"
     rescue DPoP::InvalidProof
       "invalid_dpop_proof"
+    end
+
+    private def self.refuse_binding(context : HTTP::Server::Context, refusal : String) : Nil
+      algorithms = Authly.config.dpop_signing_algorithms
+      case refusal
+      when "use_dpop_nonce"     then Handler::Challenge.use_dpop_nonce("authly", algorithms).write(context)
+      when "invalid_dpop_proof" then Handler::Challenge.invalid_dpop_proof("authly", algorithms).write(context)
+      else
+        ResponseHelper.write(context, 401, "application/json", {
+          error:             refusal,
+          error_description: "Token is invalid or expired",
+        }.to_json)
+      end
     end
 
     private def self.validate_token(token : String)

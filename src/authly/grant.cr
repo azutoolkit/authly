@@ -11,6 +11,14 @@ module Authly
     def presented_jkt=(@presented_jkt : String?)
     end
 
+    # Whether the request may redeem a grant bound to the key `bound`: always for one bound to none, else only with a
+    # proof signed by that key.
+    private def key_presented?(bound : String?) : Bool
+      return true unless bound
+      presented = @presented_jkt
+      !presented.nil? && Crypto::Subtle.constant_time_compare(presented, bound)
+    end
+
     # The `resource` parameters of the token request (RFC 8707), set by `Grant` before `authorized?`.
     def requested_resources=(@requested_resources : Array(String))
     end

@@ -2,6 +2,7 @@ require "digest/sha256"
 require "base64"
 require "uri"
 require "crypto/subtle"
+require "openssl/hmac"
 
 module Authly
   # DPoP (RFC 9449): a token bound to a key the client holds. The client signs a short JWT (the proof) with its
@@ -15,10 +16,14 @@ module Authly
   # key of the matching type in `jwk` (never a private one); the signature; `htm` and `htu` against the request
   # (`htu` without query and fragment); `iat` no further than `Configuration#dpop_proof_ttl` from now; `ath`, the
   # hash of the access token, at a resource server; and a `jti` not seen before within that window
-  # (`Configuration#dpop_replay_limiter`: share it between nodes, as `AttemptLimiter` says). Server nonces are not
-  # supported yet.
+  # (`Configuration#dpop_replay_limiter`: share it between nodes, as `AttemptLimiter` says).
+  #
+  # With `Configuration#require_dpop_nonce?` a proof must also carry a `nonce` this server gave out in a `DPoP-Nonce`
+  # header within `Configuration#dpop_nonce_ttl`, so a proof cannot be made in advance (sections 8 and 9). A nonce is
+  # its time and an HMAC over it: nothing is stored, and nodes that share the secret take each other's.
   module DPoP
     HEADER          = "DPoP"
+    NONCE_HEADER    = "DPoP-Nonce"
     TYP             = "dpop+jwt"
     MAX_PROOF_BYTES = 8192
     MAX_JTI_BYTES   =  256
@@ -47,6 +52,14 @@ module Authly
     class InvalidProof < Exception
     end
 
+    # A proof without a nonce this server gave out lately, when it needs one. The client gets `use_dpop_nonce` and a
+    # nonce to sign the next proof with.
+    class NonceRequired < InvalidProof
+    end
+
+    # How far ahead of this node's clock the time of another node's nonce may be.
+    NONCE_SKEW = 30.seconds
+
     # A checked proof: `jkt` is the thumbprint of the key that signed it.
     record Proof, jkt : String, jti : String, htm : String, htu : String, iat : Time, ath : String?
 
@@ -70,6 +83,8 @@ module Authly
       if access_token
         raise InvalidProof.new("The ath does not match the access token") unless ath && Crypto::Subtle.constant_time_compare(ath, self.ath(access_token))
       end
+
+      current_nonce!(claims, configuration, now)
 
       jkt = thumbprint(jwk)
       fresh!(jkt, jti, configuration)
@@ -110,16 +125,50 @@ module Authly
     # The thumbprint of the key a token request's proof was signed with, which the issued tokens get bound to; nil
     # without a proof, unless `Configuration#require_dpop?`. A proof that fails a check is `Error` `invalid_dpop_proof`.
     def self.token_request_key(context : HTTP::Server::Context, configuration : Configuration = Authly.config) : String?
-      proof = proof_header(context.request.headers)
-      unless proof
-        raise Error.invalid_dpop_proof if configuration.require_dpop?
-        return
-      end
+      key = request_key(context, configuration)
+      raise Error.invalid_dpop_proof if key.nil? && configuration.require_dpop?
+      key
+    end
+
+    # The thumbprint of the key the request's proof was signed with, nil without a proof. A proof that fails a check is
+    # `Error` `invalid_dpop_proof`, one that lacks a current nonce `use_dpop_nonce`.
+    def self.request_key(context : HTTP::Server::Context, configuration : Configuration = Authly.config) : String?
+      proof = proof_header(context.request.headers) || return
       url = request_url(context.request, configuration.base_url)
       verify_proof(proof, context.request.method, url, configuration: configuration).jkt
+    rescue e : NonceRequired
+      Log.debug { "DPoP proof refused: #{e.message}" }
+      raise Error.use_dpop_nonce
     rescue e : InvalidProof
       Log.debug { "DPoP proof refused: #{e.message}" }
       raise Error.invalid_dpop_proof
+    end
+
+    # A nonce for the client's next proof: the time it was made and an HMAC over it.
+    def self.nonce(configuration : Configuration = Authly.config, now : Time = Time.utc) : String
+      seconds = now.to_unix.to_s
+      "#{seconds}.#{nonce_mac(seconds, configuration)}"
+    end
+
+    # Whether `nonce` was made with this server's secret within `Configuration#dpop_nonce_ttl`.
+    def self.nonce_valid?(nonce : String, configuration : Configuration = Authly.config, now : Time = Time.utc) : Bool
+      seconds, _, mac = nonce.partition('.')
+      return false unless Crypto::Subtle.constant_time_compare(nonce_mac(seconds, configuration), mac)
+      age = now.to_unix - (seconds.to_i64? || return false)
+      -NONCE_SKEW.total_seconds <= age < configuration.dpop_nonce_ttl.total_seconds
+    end
+
+    # Gives the client a nonce for its next proof, in the answer's `DPoP-Nonce` header, when the server needs nonces. The
+    # answer is not to be cached (section 8.2), unless a later handler says otherwise.
+    def self.offer_nonce(context : HTTP::Server::Context, configuration : Configuration = Authly.config) : Nil
+      return unless configuration.require_dpop_nonce?
+      context.response.headers[NONCE_HEADER] = nonce(configuration)
+      context.response.headers["Cache-Control"] = "no-store"
+    end
+
+    # Whether `value` can be a key's thumbprint: a SHA-256 digest in base64url, as `dpop_jkt` carries it.
+    def self.thumbprint?(value : String) : Bool
+      value.valid_encoding? && value.matches?(/\A[A-Za-z0-9_-]{43}\z/)
     end
 
     # The JWK thumbprint of `jwk` (RFC 7638, SHA-256, base64url): what `cnf.jkt` holds.
@@ -195,6 +244,18 @@ module Authly
       iat = Time.unix(seconds)
       raise InvalidProof.new("The proof is too old or too new") if (now - iat).abs > configuration.dpop_proof_ttl
       iat
+    end
+
+    private def self.current_nonce!(claims : Hash(String, JSON::Any), configuration : Configuration, now : Time) : Nil
+      return unless configuration.require_dpop_nonce?
+      nonce = claims["nonce"]?.try(&.as_s?) || raise NonceRequired.new("The proof has no nonce")
+      raise NonceRequired.new("The nonce is unknown or too old") unless nonce_valid?(nonce, configuration, now)
+    end
+
+    private def self.nonce_mac(seconds : String, configuration : Configuration) : String
+      secret = configuration.dpop_nonce_secret.presence || configuration.secret_key
+      key = OpenSSL::HMAC.digest(:sha256, secret, "authly-dpop-nonce")
+      base64url(OpenSSL::HMAC.digest(:sha256, key, seconds))
     end
 
     # A `jti` is good once per key within the window a proof is accepted for (both sides of now).

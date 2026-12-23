@@ -283,7 +283,7 @@ takes `audience : JSON::Any?`, and keeps a refresh token's resources (`res`) by 
 module Authly::DPoP
   record Proof, jkt : String, jti : String, htm : String, htu : String, iat : Time, ath : String?
 
-  # Raises InvalidProof; with access_token the proof must carry its hash (ath).
+  # Raises InvalidProof (NonceRequired, a kind of it, for want of a current nonce); with access_token the proof must carry its hash (ath).
   def self.verify_proof(proof : String, method : String, url : String, access_token : String? = nil,
                         configuration = Authly.config, now = Time.utc) : Proof
   # A resource request: one DPoP header, for its method and url, with the token's hash, by the key in cnf.jkt.
@@ -293,6 +293,10 @@ module Authly::DPoP
   def self.request_url(request : HTTP::Request, base_url : String) : String
   def self.thumbprint(jwk : Hash(String, JSON::Any)) : String     # RFC 7638, SHA-256
   def self.ath(access_token : String) : String
+  def self.nonce(configuration = Authly.config, now = Time.utc) : String
+  def self.nonce_valid?(nonce : String, configuration = Authly.config, now = Time.utc) : Bool
+  # Sets DPoP-Nonce and Cache-Control: no-store, when config.require_dpop_nonce.
+  def self.offer_nonce(context : HTTP::Server::Context, configuration = Authly.config) : Nil
 end
 
 module Authly::GrantStrategy

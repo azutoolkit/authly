@@ -1,6 +1,8 @@
 module Authly
   class RefreshTokenHandler
     def self.handle(context : HTTP::Server::Context)
+      DPoP.offer_nonce(context)
+
       # Extract parameters from the request
       client_id = ClientAuthentication.authenticate(context)
       return unless client_id
@@ -29,7 +31,7 @@ module Authly
         }.to_json
       )
     rescue e : Error
-      ResponseHelper.write(context, e.code, "application/json", {"error" => e.message}.to_json)
+      ResponseHelper.write(context, e.code, "application/json", {"error" => e.type.in?(:use_dpop_nonce, :invalid_dpop_proof) ? e.type.to_s : e.message}.to_json)
     end
   end
 end

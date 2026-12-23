@@ -96,6 +96,9 @@ All settings can be inspected at runtime via `Authly.config.<property>` and rese
 | `dpop_proof_ttl` | `Time::Span` | `5.minutes` | How far a DPoP proof's `iat` may be from now, either way. |
 | `require_dpop` (`require_dpop?`) | `Bool` | `false` | Refuse a token request without a DPoP proof (`400 invalid_dpop_proof`), so every token is bound to a key. |
 | `dpop_replay_limiter` | `Authly::AttemptLimiter` | `Authly::InMemoryAttemptLimiter.new` | Counts the `jti` of DPoP proofs, so each is accepted once. Share it between nodes, as for `attempt_limiter`. |
+| `require_dpop_nonce` (`require_dpop_nonce?`) | `Bool` | `false` | Refuse a DPoP proof without a nonce this server gave out (`use_dpop_nonce`, with one in `DPoP-Nonce`). |
+| `dpop_nonce_ttl` | `Time::Span` | `5.minutes` | How long a nonce is accepted. |
+| `dpop_nonce_secret` | `String?` | `nil` | What nonces are signed with; `nil` or empty uses `secret_key`. Nodes behind one address must share it. |
 | `allow_dynamic_registration` (`allow_dynamic_registration?`) | `Bool` | `false` | Enable `POST /oauth/register`. |
 | `registration_access_token` | `String?` | `nil` | Bearer token required at `POST /oauth/register` (unless `authenticate_registration` is set). |
 | `registration_grant_types` | `Array(String)` | `["authorization_code", "refresh_token"]` | Allowed `grant_types` in dynamic client registration. |

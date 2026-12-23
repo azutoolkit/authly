@@ -21,6 +21,7 @@ module Authly
     invalid_request_object: "The request object is invalid or malformed",
     invalid_target:         "The requested resource is invalid, unknown, or not allowed for this client",
     invalid_dpop_proof:     "The DPoP proof is missing, invalid or was used before",
+    use_dpop_nonce:         "The DPoP proof must carry the nonce of the DPoP-Nonce header",
   }
 
   class Error(Code) < Exception
@@ -78,6 +79,10 @@ module Authly
 
     def self.invalid_dpop_proof
       raise Error(400).new(:invalid_dpop_proof)
+    end
+
+    def self.use_dpop_nonce
+      raise Error(400).new(:use_dpop_nonce)
     end
 
     def self.invalid_response_type

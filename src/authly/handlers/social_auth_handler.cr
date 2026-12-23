@@ -27,6 +27,8 @@ module Authly
       client_state = query.fetch("state", "")
       response_type = query.fetch("response_type", "code")
       oidc_nonce = query.fetch("nonce", "")
+      dpop_jkt = query.fetch_all("dpop_jkt").join(' ')
+      raise Error.invalid_request unless dpop_jkt.empty? || DPoP.thumbprint?(dpop_jkt)
 
       unless client_id.empty?
         validate_oauth_client!(client_id, redirect_uri, scope, response_type)
@@ -48,6 +50,7 @@ module Authly
         "client_state"  => client_state,
         "response_type" => response_type,
         "oidc_nonce"    => oidc_nonce,
+        "dpop_jkt"      => dpop_jkt,
       }
 
       signed_state = FormToken.issue(SOCIAL_STATE_PURPOSE, claims, Authly.config.social_state_ttl)
@@ -217,7 +220,7 @@ module Authly
             fragment: true,
           )
         else
-          code = Authly.code("code", client_id, redirect_uri, scope, "", "", subject, oidc_nonce)
+          code = Authly.code("code", client_id, redirect_uri, scope, "", "", subject, oidc_nonce, "", claims.fetch("dpop_jkt", ""))
           redirect_with_params(
             context,
             redirect_uri,

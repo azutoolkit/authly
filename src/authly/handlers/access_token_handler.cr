@@ -1,6 +1,8 @@
 module Authly
   class AccessTokenHandler
     def self.handle(context)
+      DPoP.offer_nonce(context)
+
       # Extracting request parameters
       params = context.request.form_params
       grant_type = params.fetch("grant_type", "")
