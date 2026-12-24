@@ -81,6 +81,9 @@
 
 ### Fixed
 
+- A refused refresh token answers `"error": "invalid_grant"` (RFC 6749 section 5.2). `error` held the description, so
+  client libraries could not tell that the person has to sign in again. A request without a refresh token answers
+  `invalid_request` instead of `missing_parameters`.
 - Device code tokens carry the scope the device asked for and the owner approved; they were issued with an empty
   scope. `POST /device/code` answers `400 invalid_scope` for a scope the client may not request (**a client without
   `read` must now send `scope`**: the default is still `read`), the token endpoint reads the scope only once the device

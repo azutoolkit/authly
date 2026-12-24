@@ -11,8 +11,7 @@ module Authly
 
       # Ensure all required parameters are present
       unless client_id && client_secret && refresh_token
-        ResponseHelper.write(context, 400, "application/json", {"error" => "missing_parameters"}.to_json)
-        return
+        raise Error.invalid_request
       end
 
       # A refresh token bound to a DPoP key is redeemed with a proof by that key, and the new tokens stay bound to it.
@@ -31,7 +30,7 @@ module Authly
         }.to_json
       )
     rescue e : Error
-      ResponseHelper.write(context, e.code, "application/json", {"error" => e.type.in?(:use_dpop_nonce, :invalid_dpop_proof) ? e.type.to_s : e.message}.to_json)
+      ResponseHelper.write(context, e.code, "application/json", {error: e.type.to_s}.to_json)
     end
   end
 end

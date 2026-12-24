@@ -383,7 +383,22 @@ module Authly
 
       test_ctx.context.response.status_code.should eq 400
       body = JSON.parse(test_ctx.response_body)
-      body["error"].should eq "missing_parameters"
+      body["error"].should eq "invalid_request"
+    end
+
+    it "answers invalid_grant for a refresh token that was used before" do
+      form_data = {
+        "client_id"     => "1",
+        "client_secret" => "secret",
+        "refresh_token" => Authly::AccessToken.new("1", "read").refresh_token.not_nil!,
+      }
+      answers = Array.new(2) do
+        test_ctx = create_test_context("POST", "/oauth/refresh", form_data: form_data)
+        RefreshTokenHandler.handle(test_ctx.context)
+        {test_ctx.context.response.status_code, JSON.parse(test_ctx.response_body)["error"]?}
+      end
+
+      answers.should eq [{200, nil}, {400, "invalid_grant"}]
     end
 
     it "returns error for invalid credentials" do
