@@ -202,5 +202,6 @@ challenge.
 - **Your own token check** rescues `Authly::DPoP::NonceRequired`, a kind of `InvalidProof`, first, and calls
   `Authly::DPoP.offer_nonce(context)` to set the header.
 - **Before you switch it on,** check that your clients handle `use_dpop_nonce`: one that does not is refused.
-  An Azu app that checks proofs through `c.auth.authly(dpop_url:)` does not hand out nonces yet, so leave this off there.
+  An Azu app that checks proofs through `c.auth.authly(dpop_url:)` hands out nonces since Azu 1.20. With an older Azu,
+  leave this off there: its clients would be refused without being given a nonce.
 - **Upgrading.** While old and new nodes run side by side, an old one redeems a code without checking its key.
