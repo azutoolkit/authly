@@ -15,13 +15,15 @@ module Authly
     state : String,
     nonce : String = "",
     # The `resource` parameters (RFC 8707), separated by spaces.
-    resource : String = "" do
+    resource : String = "",
+    # The thumbprint of the DPoP key that may redeem the code (`dpop_jkt`, RFC 9449 section 10); empty for any.
+    dpop_jkt : String = "" do
     def self.from_params(params : Hash(String, String)) : self
       new(
         params.fetch("client_id", ""), params.fetch("redirect_uri", ""), params.fetch("response_type", ""),
         params.fetch("response_mode", ""), params.fetch("scope", ""), params.fetch("code_challenge", ""),
         params.fetch("code_challenge_method", ""), params.fetch("state", ""), params.fetch("nonce", ""),
-        params.fetch("resource", ""))
+        params.fetch("resource", ""), params.fetch("dpop_jkt", ""))
     end
 
     # The resources asked for, when each is a valid one the client may ask for; nil otherwise.
@@ -37,6 +39,7 @@ module Authly
         "client_id" => client_id, "redirect_uri" => redirect_uri, "response_type" => response_type,
         "response_mode" => response_mode, "scope" => scope, "code_challenge" => code_challenge,
         "code_challenge_method" => challenge_method, "state" => state, "nonce" => nonce, "resource" => resource,
+        "dpop_jkt" => dpop_jkt,
       }
     end
 
@@ -164,6 +167,8 @@ module Authly
 
       params = query_params.to_h
       params["resource"] = query_params.fetch_all("resource").join(' ')
+      # Given twice it is no thumbprint and refused, instead of the last one winning
+      params["dpop_jkt"] = query_params.fetch_all("dpop_jkt").join(' ')
       AuthorizationRequest.from_params(params)
     end
 
@@ -177,6 +182,7 @@ module Authly
       raise Error(400).new(:unauthorized_client) unless Authly.clients.allowed_grant_type?(request.client_id, grant_type(request))
 
       validate_pkce!(request.client_id, request.code_challenge, request.challenge_method)
+      raise Error.invalid_request unless request.dpop_jkt.empty? || DPoP.thumbprint?(request.dpop_jkt)
     end
 
     private def self.grant_type(request : AuthorizationRequest) : String
@@ -198,7 +204,7 @@ module Authly
         respond_with_token(context, request, token, use_jarm)
       else
         code = Authly.code(request.response_type, request.client_id, request.redirect_uri, request.scope,
-          request.code_challenge, request.challenge_method, subject, request.nonce, request.resource)
+          request.code_challenge, request.challenge_method, subject, request.nonce, request.resource, request.dpop_jkt)
         respond_with_code(context, request, code.to_s, use_jarm)
       end
     end

@@ -4,6 +4,17 @@
 
 ### Added
 
+- An authorization code can be bound to a DPoP key (RFC 9449 section 10): `dpop_jkt` on `/oauth/authorize`,
+  `/oauth/par` and `/oauth/social/:provider`, or a `DPoP` proof on `/oauth/par`. Only a proof by that key redeems the
+  code (`invalid_grant` otherwise, and the code is not used up). Both were ignored
+  before: a malformed `dpop_jkt` is now `invalid_request`, and an invalid proof on `/oauth/par` `invalid_dpop_proof`.
+- DPoP nonces (RFC 9449 sections 8 and 9), off by default: with `config.require_dpop_nonce` a proof must carry a nonce
+  from `DPoP-Nonce`, else `use_dpop_nonce` (400 at the token and pushed request endpoints, 401 with a `DPoP` challenge
+  in `Handler::Bearer` and `/oauth/userinfo`). `config.dpop_nonce_ttl`, `config.dpop_nonce_secret`,
+  `DPoP.offer_nonce`, `DPoP::NonceRequired`.
+- A refused DPoP proof on a refresh answers `"error": "invalid_dpop_proof"` instead of its description, and an unexpected
+  error on `/oauth/par` no longer sends the exception's message.
+- `/oauth/userinfo` answers a refused DPoP proof with a `WWW-Authenticate: DPoP` challenge.
 - DPoP (RFC 9449): a token request with a `DPoP` proof gets tokens bound to the proof's key. The access token
   carries `cnf.jkt` and is answered as `"token_type": "DPoP"`, and the refresh token carries `jkt`, so only a proof
   by the same key redeems it. `Authly::DPoP.verify_proof` checks a proof (`typ`, an algorithm of
@@ -13,7 +24,7 @@
   key-bound token sent as a bearer token and, with `dpop_url:`, accepts `Authorization: DPoP` with a proof (401
   `invalid_dpop_proof` with a `DPoP` challenge otherwise); `/oauth/userinfo` does the same. `config.require_dpop` refuses token requests without a
   proof. Discovery announces `dpop_signing_alg_values_supported`; introspection returns `cnf` and
-  `"token_type": "DPoP"`. Nonces are not supported yet. See `docs/how-to/fapi-and-advanced-security.md`.
+  `"token_type": "DPoP"`. See `docs/how-to/fapi-and-advanced-security.md`.
 
 - Resource indicators (RFC 8707): `resource` (repeatable) on `/oauth/authorize`, `/oauth/par` and every grant at
   `/oauth/token` names where the token will be used and becomes its `aud` (a string, or an array for several).

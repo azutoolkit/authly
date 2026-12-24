@@ -110,9 +110,14 @@ module Authly
 
       private def proof_accepted?(context : HTTP::Server::Context, token : String, claims : Claims) : Bool
         base_url = @dpop_url || raise DPoP::InvalidProof.new("DPoP is not accepted here")
+        DPoP.offer_nonce(context)
         url = DPoP.request_url(context.request, base_url)
         DPoP.verify_resource_request(context.request, token, claims.payload, url)
         true
+      rescue e : DPoP::NonceRequired
+        Log.debug { "DPoP proof refused: #{e.message}" }
+        Challenge.use_dpop_nonce(@realm, Authly.config.dpop_signing_algorithms).write(context)
+        false
       rescue e : DPoP::InvalidProof
         Log.debug { "DPoP proof refused: #{e.message}" }
         Challenge.invalid_dpop_proof(@realm, Authly.config.dpop_signing_algorithms).write(context)

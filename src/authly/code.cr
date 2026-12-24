@@ -11,7 +11,9 @@ module Authly
       user_id = "",
       nonce = "",
       # The resources of the authorization request (RFC 8707), separated by spaces.
-      resource = ""
+      resource = "",
+      # The thumbprint of the DPoP key that may redeem the code (RFC 9449 section 10); empty for any.
+      dpop_jkt = ""
 
     def initialize(
       @client_id,
@@ -22,6 +24,7 @@ module Authly
       @user_id = "",
       @nonce = "",
       @resource = "",
+      @dpop_jkt = "",
     )
     end
 
@@ -38,6 +41,7 @@ module Authly
         "user_id"      => user_id,
         "redirect_uri" => redirect_uri,
         "resource"     => resource,
+        "dpop_jkt"     => dpop_jkt,
         "iat"          => Time.utc.to_unix,
         "iss"          => Authly.config.issuer,
         "exp"          => Authly.config.code_ttl.from_now.to_unix,

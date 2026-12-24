@@ -8,6 +8,7 @@ module Authly
         "invalid_token"      => "The access token is invalid, expired or revoked",
         "insufficient_scope" => "The access token does not grant the required scope",
         "invalid_dpop_proof" => "The DPoP proof is missing, invalid or was used before",
+        "use_dpop_nonce"     => "The DPoP proof must carry the nonce of the DPoP-Nonce header",
       }
 
       getter status : Int32
@@ -21,7 +22,16 @@ module Authly
 
       # A request to a DPoP-protected resource whose proof failed a check; `algs` are the algorithms accepted.
       def self.invalid_dpop_proof(realm : String, algs : Array(String)) : Challenge
-        challenge = new(realm, 401, "invalid_dpop_proof")
+        dpop(realm, "invalid_dpop_proof", algs)
+      end
+
+      # A proof without a current nonce; the answer carries one in `DPoP-Nonce` (`DPoP.offer_nonce`).
+      def self.use_dpop_nonce(realm : String, algs : Array(String)) : Challenge
+        dpop(realm, "use_dpop_nonce", algs)
+      end
+
+      private def self.dpop(realm : String, error : String, algs : Array(String)) : Challenge
+        challenge = new(realm, 401, error)
         challenge.algs = algs
         challenge
       end

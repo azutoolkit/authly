@@ -10,7 +10,8 @@ module Authly
       challenge_method : String = "",
       user_id : String = "",
       nonce : String = "",
-      resource : String = ""
+      resource : String = "",
+      dpop_jkt : String = ""
 
     def initialize(
       @type,
@@ -22,6 +23,7 @@ module Authly
       @user_id = "",
       @nonce = "",
       @resource = "",
+      @dpop_jkt = "",
     )
     end
 
@@ -37,7 +39,7 @@ module Authly
     end
 
     def code
-      Code.new client_id, scope, redirect_uri, challenge, challenge_method, user_id, nonce, resource
+      Code.new client_id, scope, redirect_uri, challenge, challenge_method, user_id, nonce, resource, dpop_jkt
     end
 
     def token

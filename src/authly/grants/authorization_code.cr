@@ -20,6 +20,7 @@ module Authly
       @jti = ""
       @user_id = ""
       @code_resources = [] of String
+      @code_jkt = nil.as(String?)
     end
 
     # The resources the code was issued for (RFC 8707), when the authorization request named any.
@@ -36,6 +37,8 @@ module Authly
       decode_code
       validate!
       verify_challenge!
+      # Bound to a DPoP key (`dpop_jkt`, RFC 9449 section 10): redeemed only with a proof signed by it.
+      raise Error.invalid_grant unless key_presented?(@code_jkt)
       resources
       redeem_code!
       true
@@ -49,6 +52,7 @@ module Authly
       @jti = decoded["jti"].as_s
       @user_id = decoded["user_id"]?.try(&.as_s) || ""
       @code_resources = Resource.split(decoded["resource"]?.try(&.as_s?))
+      @code_jkt = decoded["dpop_jkt"]?.try(&.as_s).presence
       code_redirect_uri = decoded["redirect_uri"].as_s
 
       # Validate redirect_uri matches the one in the code

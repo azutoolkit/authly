@@ -162,4 +162,45 @@ rescue Authly::DPoP::InvalidProof
 end
 ```
 
-Server-provided nonces (`DPoP-Nonce`) and binding an authorization code to a key (`dpop_jkt`) are not supported yet.
+### Bind the authorization code too (`dpop_jkt`)
+
+A client that signs in a person sends its key's thumbprint with the authorization request. The code is then redeemed
+only with a proof by that key, so a code stolen on its way back is useless:
+
+```text
+GET /oauth/authorize?response_type=code&client_id=...&dpop_jkt=<thumbprint>&...
+```
+
+With a pushed request, the client sends `dpop_jkt`, or simply a `DPoP` proof for `POST <base_url>/oauth/par`. When it
+sends both they must name the same key. Redeeming a bound code without a proof, or with one by another key, is
+`invalid_grant` and does not use the code up. Social sign-in (`/oauth/social/:provider`) takes `dpop_jkt` as well. It
+binds a code only. Where a token is issued without a code it is ignored and the token is a bearer token: the implicit flow
+(`response_type=token`), and social sign-in that answers with a token or calls `on_social_authenticated`.
+
+### Ask for a nonce
+
+A client whose key was used for a moment could sign proofs for later. With nonces on, a proof must carry a `nonce` this
+server gave out in the last few minutes:
+
+```crystal title="src/config/authly.cr"
+Authly.configure do |config|
+  config.require_dpop_nonce = true
+  config.dpop_nonce_ttl = 5.minutes
+  config.dpop_nonce_secret = ENV["DPOP_NONCE_SECRET"]? # nil: secret_key
+end
+```
+
+A proof without a current nonce gets the error `use_dpop_nonce` and a nonce in the `DPoP-Nonce` header. The client signs a
+new proof with it as the `nonce` claim and sends the request again. Successful answers carry a nonce for the next request, so
+the extra round trip happens rarely. `Handler::Bearer` and `/oauth/userinfo` ask the same way, with `401` and a `DPoP`
+challenge.
+
+- **Several nodes.** A nonce is a signed time, so nothing is stored. Nodes behind one address must share
+  `dpop_nonce_secret` (or `secret_key`), and `secret_key` is random unless you set it.
+- **Browser clients on another origin** can read the header only when your CORS answer lists `DPoP-Nonce` in
+  `Access-Control-Expose-Headers`.
+- **Your own token check** rescues `Authly::DPoP::NonceRequired`, a kind of `InvalidProof`, first, and calls
+  `Authly::DPoP.offer_nonce(context)` to set the header.
+- **Before you switch it on,** check that your clients handle `use_dpop_nonce`: one that does not is refused.
+  An Azu app that checks proofs through `c.auth.authly(dpop_url:)` does not hand out nonces yet, so leave this off there.
+- **Upgrading.** While old and new nodes run side by side, an old one redeems a code without checking its key.
