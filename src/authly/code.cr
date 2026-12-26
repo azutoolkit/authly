@@ -2,6 +2,10 @@ module Authly
   struct Code
     include JSON::Serializable
 
+    # No comment between the arguments of `getter`: `crystal docs` fails on one.
+
+    # `resource`: the resources of the authorization request (RFC 8707), separated by spaces. `dpop_jkt`: the thumbprint
+    # of the DPoP key that may redeem the code (RFC 9449 section 10); empty for any.
     getter code : String = Random::Secure.hex(16),
       client_id : String,
       scope : String,
@@ -10,9 +14,7 @@ module Authly
       method = "",
       user_id = "",
       nonce = "",
-      # The resources of the authorization request (RFC 8707), separated by spaces.
       resource = "",
-      # The thumbprint of the DPoP key that may redeem the code (RFC 9449 section 10); empty for any.
       dpop_jkt = ""
 
     def initialize(
