@@ -14,6 +14,8 @@ module Authly
     @user_id : String? = nil
     # The scope approved for the device, kept from the authorization that redemption deletes.
     @granted_scope : String? = nil
+    # The authorization being redeemed, for what its approval says about the token.
+    @approved : DeviceCodeData? = nil
 
     def authorized? : Bool
       validate!
@@ -36,19 +38,40 @@ module Authly
       @user_id
     end
 
+    # The resources the device code was issued or approved for (RFC 8707).
+    def bound_resources : Array(String)?
+      @approved.try(&.resources).try { |list| list unless list.empty? }
+    end
+
+    # An approval with an end is good for one token that ends then: a refresh token would go on without it.
+    def issues_refresh? : Bool?
+      false if @approved.try(&.token_expires_at)
+    end
+
+    # The token ends when the approval does, and is for its resource, also where the configuration names another audience.
+    def issuance_options(options : IssuanceOptions?) : IssuanceOptions?
+      ends_at = @approved.try(&.token_expires_at) || return options
+      audience = resources.first? || options.try(&.audience) || Authly.config.token_audience || Authly.config.issuer
+      IssuanceOptions.new(audience, ends_at, options.try(&.additional_claims) || {} of String => AdditionalClaim)
+    end
+
     private def validate!
       device_data = Authly.config.device_code_store.fetch(@device_code)
 
       raise Error.invalid_grant unless device_data
       raise Error.invalid_grant if device_data.expired?
       raise Error.invalid_grant unless device_data.client_id == @client_id
+      raise Error.invalid_grant unless key_presented?(device_data.dpop_jkt)
 
       raise Error.access_denied if device_data.denied?
 
       enforce_interval!(device_data)
       raise Error.authorization_pending unless device_data.verified?
       raise Error.invalid_scope unless scope_allowed?(device_data.scope)
+      # The approval ended before the device came for its token
+      raise Error.invalid_grant if device_data.token_expires_at.try { |ends_at| ends_at <= Time.utc }
 
+      @approved = device_data
       redeem!
       @user_id = device_data.user_id
       @granted_scope = device_data.scope
@@ -95,7 +118,7 @@ module Authly
       "#{code[0..3]}-#{code[4..7]}"
     end
 
-    def self.create_device_authorization(client_id : String, scope : String) : DeviceCodeData
+    def self.create_device_authorization(client_id : String, scope : String, resources : Array(String)? = nil, dpop_jkt : String? = nil) : DeviceCodeData
       device_code = Random::Secure.hex(32)
       user_code = generate_user_code
       expires_at = 15.minutes.from_now
@@ -106,7 +129,9 @@ module Authly
         client_id: client_id,
         scope: scope,
         expires_at: expires_at,
-        interval: 5
+        interval: 5,
+        resources: resources,
+        dpop_jkt: dpop_jkt
       )
 
       Authly.config.device_code_store.store(device_code, device_data)
