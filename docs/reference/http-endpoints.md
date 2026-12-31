@@ -79,6 +79,17 @@ Issues a cryptographically random, single-use challenge bound to `client_id`. Ac
 
 ---
 
+## `POST /oauth/device/code`
+
+Starts a device authorization (RFC 8628). `client_id` is required; `scope` defaults to `read`.
+
+- `resource` (optional, repeatable, RFC 8707): what the token will be used for. One the client may not ask for is
+  `400 invalid_target`. The verification page shows it, and the token gets it as its `aud`.
+- A `DPoP` header (optional, RFC 9449): a proof for `POST` and `<base_url>/oauth/device/code`. Only a proof by the same
+  key redeems the code (`400 invalid_grant` otherwise). A proof that fails a check is `400 invalid_dpop_proof`.
+
+---
+
 ## 3. `POST /oauth/token`
 
 Exchanges an authorization grant for an `AccessToken`.
@@ -155,7 +166,7 @@ Both endpoints require client authentication (`client_secret_basic` or `client_s
 {% tabs %}
 {% tab title="POST /oauth/introspect" %}
 - Form param: `token` (required).
-- Returns `200 OK` with `{"active": true, "scope": "...", "cid": "...", "exp": 1700000000, "sub": "..."}` or `{"active": false}`. An active token's `aud`, `act` (RFC 8693: who acts for `sub`) and `cnf` (the key or certificate it is bound to) are added when it has them, and `"token_type": "DPoP"` for a token bound to a DPoP key.
+- Returns `200 OK` with `{"active": true, "scope": "...", "cid": "...", "exp": 1700000000, "sub": "..."}` or `{"active": false}`. An active token's `aud`, `act` (RFC 8693: who acts for `sub`) and `cnf` (the key or certificate it is bound to) are added when it has them, and `"token_type": "DPoP"` for a token bound to a DPoP key. With `config.introspection_username` it has a `username` too.
 {% endtab %}
 
 {% tab title="POST /oauth/revoke" %}

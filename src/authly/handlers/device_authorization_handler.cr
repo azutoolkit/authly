@@ -1,6 +1,7 @@
 module Authly
   class DeviceAuthorizationHandler
     def self.handle(context)
+      DPoP.offer_nonce(context)
       # Extract parameters from the request
       params = context.request.form_params
       client_id = params["client_id"]?
@@ -27,8 +28,12 @@ module Authly
       # A scope the client may not have is refused here, before anyone is shown a user code for it
       raise Error.invalid_scope unless Authly.clients.allowed_scopes?(client_id, scope)
 
-      # Create device authorization
-      device_data = DeviceCode.create_device_authorization(client_id, scope)
+      # Nor does anybody see a code for a resource the client may not ask a token for (RFC 8707)
+      resources = Resource.parse(params.fetch_all("resource"))
+      raise Error.invalid_target unless Resource.allowed?(client_id, resources)
+
+      # Create device authorization, bound to the device's key when it proves to hold one
+      device_data = DeviceCode.create_device_authorization(client_id, scope, resources.empty? ? nil : resources, DPoP.request_key(context))
 
       # Return device authorization response
       verification_uri = "#{Authly.config.issuer}/device"

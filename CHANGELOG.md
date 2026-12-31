@@ -4,6 +4,13 @@
 
 ### Added
 
+- `config.introspection_username` names the person behind a token in the answer of `/oauth/introspect` (`username`,
+  RFC 7662).
+- `/oauth/device/code` takes `resource` (RFC 8707), and a `DPoP` proof that binds the device code to its key: only a
+  proof by that key redeems it. A host that decides about devices itself may set `DeviceCodeData#resources` and
+  `#token_expires_at` with the approval: the token is then for that resource and ends at that time, without a refresh
+  token. `DeviceCodeStore` implementations that map the fields by hand have three more to keep (`resources`,
+  `token_expires_at`, `dpop_jkt`); without them device codes work as before.
 - An authorization code can be bound to a DPoP key (RFC 9449 section 10): `dpop_jkt` on `/oauth/authorize`,
   `/oauth/par` and `/oauth/social/:provider`, or a `DPoP` proof on `/oauth/par`. Only a proof by that key redeems the
   code (`invalid_grant` otherwise, and the code is not used up). Both were ignored

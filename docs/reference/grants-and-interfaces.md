@@ -198,6 +198,12 @@ module Authly::DeviceCodeStore
   abstract def delete(device_code : String)
 end
 
+# With `verified`, whoever approves a device may also set:
+#   resources        : Array(String)?  what the token is for (its `aud`)
+#   token_expires_at : Time?           when the token must end; it then has no refresh token
+struct Authly::DeviceCodeData
+end
+
 module Authly::AttemptLimiter
   abstract def exceeded?(key : String, limit : Int32) : Bool
   abstract def increment(key : String, window : Time::Span) : Int32
