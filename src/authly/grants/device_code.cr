@@ -49,7 +49,7 @@ module Authly
       raise Error.authorization_pending unless device_data.verified?
       raise Error.invalid_scope unless scope_allowed?(device_data.scope)
 
-      redeem!
+      redeem!(device_data.expires_at)
       @user_id = device_data.user_id
       @granted_scope = device_data.scope
     end
@@ -72,9 +72,11 @@ module Authly
     end
 
     # An approval is good for one token, however many requests present the device code at once.
-    private def redeem!
+    # Past `expires_at` the code is refused by itself, and the record may go.
+    private def redeem!(expires_at : Time)
       resources
-      raise Error.invalid_grant unless Authly.config.token_store.consume("device-code:#{@device_code}")
+      kept = {expires_at - Time.utc, Time::Span.zero}.max + TokenStore::KEPT_AFTER
+      raise Error.invalid_grant unless Authly.config.token_store.consume("device-code:#{@device_code}", kept)
       Authly.config.device_code_store.delete(@device_code)
     end
 

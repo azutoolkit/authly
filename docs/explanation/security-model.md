@@ -51,6 +51,7 @@ Authly's Challenge-Response grant (`challenge_response` / `urn:ietf:params:oauth
 
 Endpoints reachable before authentication or with short user codes (`/oauth/device/code`, `/device`, `/oauth/challenge`, `/oauth/register`) are targets for resource exhaustion and brute-force attacks:
 - **Bounded In-Memory Stores**: `InMemoryStateStore`, `InMemoryDeviceCodeStore`, `InMemoryChallengeStore`, and `InMemoryAttemptLimiter` enforce strict `MAX_ENTRIES` caps and sweep expired entries periodically during writes.
+- **Records That End**: `InMemoryPARStore` is capped the same way. `InMemoryStore` has no cap, because dropping a live revocation would let a used token work again: it removes tokens and revocations only once they have expired.
 - **Fail-Closed Rate Limiter**: `InMemoryAttemptLimiter` never evicts a live rate-limit counter to make room for new keys (which would allow an attacker to reset their own counter by flooding the limiter from spoofed keys). If all `MAX_ENTRIES` slots are occupied by live counters, new keys return `Int32::MAX` (`FULL`), causing the endpoint to reject requests until existing windows expire.
 
 ---

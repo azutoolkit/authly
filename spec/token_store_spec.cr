@@ -231,6 +231,96 @@ module Authly
     end
   end
 
+  # Notes for how long each revocation has to be kept.
+  class LifetimeStore < InMemoryStore
+    getter lifetimes = [] of Time::Span
+    getter endless = 0
+
+    def revoke(token_id : String, ttl : Time::Span)
+      @lifetimes << ttl
+      super
+    end
+
+    def revoke(token_id : String)
+      @endless += 1
+      super
+    end
+
+    def consume(token_id : String, ttl : Time::Span) : Bool
+      @lifetimes << ttl
+      super
+    end
+
+    def consume(token_id : String) : Bool
+      @endless += 1
+      super
+    end
+  end
+
+  describe "what InMemoryStore keeps" do
+    payload = ->(exp : Time) do
+      {"cid" => "1", "exp" => exp.to_unix} of String => (String | Int64 | Bool | Float64)
+    end
+
+    it "lets go of tokens that have expired, and of no other" do
+      store = InMemoryStore.new
+      store.store("live", payload.call(1.hour.from_now))
+      store.store("endless", {"cid" => "1"} of String => (String | Int64 | Bool | Float64))
+      5_000.times { |i| store.store("old_#{i}", payload.call(1.minute.ago)) }
+
+      store.size.should be <= InMemoryStore::SWEEP_THRESHOLD
+      store.fetch("live")["cid"].should eq "1"
+      store.fetch("endless")["cid"].should eq "1"
+    end
+
+    it "lets go of revocations whose time is over, and of no other" do
+      store = InMemoryStore.new
+      store.revoke("for good")
+      store.revoke("for an hour", 1.hour)
+      5_000.times { |i| store.consume("used_#{i}", 0.seconds) }
+
+      store.size.should be <= InMemoryStore::SWEEP_THRESHOLD
+      store.revoked?("for good").should be_true
+      store.revoked?("for an hour").should be_true
+      store.consume("for an hour", 1.hour).should be_false
+    end
+
+    it "keeps everything that still counts, however much there is" do
+      store = InMemoryStore.new
+      2_000.times { |i| store.consume("used_#{i}", 1.hour).should be_true }
+      store.count { |_| true }.should eq 2_000
+      store.consume("used_0", 1.hour).should be_false
+    end
+
+    it "never shortens a revocation" do
+      store = InMemoryStore.new
+      store.revoke("a")
+      store.revoke("a", 0.seconds)
+      store.revoked?("a").should be_true
+    end
+
+    it "is told when a used refresh token or code can be forgotten" do
+      kept = Authly.config.token_store
+      store = Authly.config.token_store = LifetimeStore.new
+      begin
+        refresh = AccessToken.new("1", "read").refresh_token.not_nil!
+        Authly.access_token("refresh_token", client_id: "1", client_secret: "secret", refresh_token: refresh)
+        store.lifetimes.last.should be_close(Authly.config.refresh_ttl + TokenStore::KEPT_AFTER, 5.seconds)
+
+        Authly.revoke(AccessToken.new("1", "read").access_token)
+        store.lifetimes.last.should be_close(Authly.config.access_ttl + TokenStore::KEPT_AFTER, 5.seconds)
+
+        code = Authly.code("code", "1", "https://www.example.com/callback", "read").to_s
+        Authly.access_token("authorization_code", client_id: "1", client_secret: "secret",
+          redirect_uri: "https://www.example.com/callback", code: code)
+        store.lifetimes.last.should be_close(Authly.config.code_ttl + TokenStore::KEPT_AFTER, 5.seconds)
+        store.endless.should eq 0
+      ensure
+        Authly.config.token_store = kept
+      end
+    end
+  end
+
   describe "TokenStore#consume" do
     {InMemoryStore.new, MinimalTokenStore.new}.each do |store|
       it "revokes an id once and reports only the first call (#{store.class})" do

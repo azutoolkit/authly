@@ -81,6 +81,13 @@
 
 ### Fixed
 
+- The in-memory stores no longer grow for as long as the program runs. `InMemoryPARStore` kept every pushed request
+  nobody came back for, and `InMemoryStore` (the default `token_store`) every token, used refresh token, used code
+  and revocation it had ever seen. Both now remove what has expired as they grow, and the first holds at most
+  50,000 requests. A revocation without a lifetime is kept for good, as before.
+- Redeeming a refresh token, an authorization code or a device code, and revoking a token, now tell the token store how
+  long the record is needed (`consume(id, ttl)`, `revoke(id, ttl)`): until the token's own `exp` and a minute more. A
+  store that overrides these overloads can forget it then; one that does not works as before.
 - A refused refresh token answers `"error": "invalid_grant"` (RFC 6749 section 5.2). `error` held the description, so
   client libraries could not tell that the person has to sign in again. A request without a refresh token answers
   `invalid_request` instead of `missing_parameters`.

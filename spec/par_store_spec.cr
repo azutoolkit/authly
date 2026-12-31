@@ -124,6 +124,14 @@ module Authly
       store.fetch(request_uri).should be_nil
     end
 
+    it "lets go of requests nobody came back for, and of no live one" do
+      store = InMemoryPARStore.new
+      store.store("live", {"client_id" => "1"}, "1")
+      5_000.times { |i| store.store("abandoned_#{i}", {"client_id" => "1"}, "1", ttl: -1.second) }
+      store.size.should be <= InMemoryPARStore::SWEEP_THRESHOLD
+      store.valid?("live").should be_true
+    end
+
     it "uses default TTL of 90 seconds" do
       store = InMemoryPARStore.new(90.seconds)
       request_uri = "urn:ietf:params:oauth:request_uri:ttl_test"

@@ -50,7 +50,7 @@ module Authly
     def revoke(token)
       decoded_token, _header = Authly.jwt_decode(token)
       jti = decoded_token["jti"].to_s
-      @config.token_store.revoke(jti)
+      TokenStore.revoke(@config.token_store, jti, decoded_token["exp"]?)
       revoke_family(decoded_token)
     end
 

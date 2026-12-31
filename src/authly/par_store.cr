@@ -30,6 +30,14 @@ module Authly
   class InMemoryPARStore
     include PARStore
 
+    # Requests kept at most; past it the oldest are dropped, so a flood cannot grow the store without bound.
+    MAX_ENTRIES = 50_000
+
+    # Expired requests are removed when the store has grown to this many, and then each time it has doubled what was
+    # left: at most half of what is kept has expired, and a write costs the same whatever the size.
+    SWEEP_THRESHOLD = 256
+
+    @sweep_at = SWEEP_THRESHOLD
     @store : Hash(String, PARData)
     @mutex = Mutex.new
     @default_ttl : Time::Span
@@ -40,7 +48,11 @@ module Authly
 
     def store(request_uri : String, params : Hash(String, String), client_id : String, ttl : Time::Span = 90.seconds)
       expires_at = Time.utc + ttl
-      @mutex.synchronize { @store[request_uri] = PARData.new(params, client_id, expires_at) }
+      @mutex.synchronize do
+        sweep if @store.size >= @sweep_at
+        @store.shift if @store.size >= MAX_ENTRIES && !@store.has_key?(request_uri)
+        @store[request_uri] = PARData.new(params, client_id, expires_at)
+      end
     end
 
     def fetch(request_uri : String) : PARData?
@@ -60,9 +72,18 @@ module Authly
       !par_data.nil? && !par_data.expired?
     end
 
+    def size : Int32
+      @mutex.synchronize { @store.size }
+    end
+
     # Clean up expired request URIs
     def cleanup_expired
-      @mutex.synchronize { @store.reject! { |_uri, data| data.expired? } }
+      @mutex.synchronize { sweep }
+    end
+
+    private def sweep
+      @store.reject! { |_uri, data| data.expired? }
+      @sweep_at = {SWEEP_THRESHOLD, @store.size * 2}.max
     end
   end
 end
