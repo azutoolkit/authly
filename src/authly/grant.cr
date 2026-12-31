@@ -80,6 +80,12 @@ module Authly
       nil
     end
 
+    # The issuance options for the token, from the ones the configuration gave (the device code grant: an approval
+    # with an end sets them).
+    def issuance_options(options : IssuanceOptions?) : IssuanceOptions?
+      options
+    end
+
     # The `issued_token_type` of the answer (RFC 8693), nil for grants that do not exchange tokens.
     def issued_token_type : String?
       nil
@@ -224,7 +230,7 @@ module Authly
       strategy = @grant_strategy
       AccessToken.new(
         strategy.client_id, scope, generate_id_token, @cert_thumbprint, strategy.subject,
-        strategy.refresh_family, strategy.refresh_scope, strategy.refresh_family_expires_at, options: @options,
+        strategy.refresh_family, strategy.refresh_scope, strategy.refresh_family_expires_at, options: strategy.issuance_options(@options),
         act: strategy.actor_claim, not_after: strategy.not_after, refresh: strategy.issues_refresh?,
         issued_token_type: strategy.issued_token_type, resources: strategy.resources,
         refresh_resources: strategy.bound_resources || strategy.resources, dpop_jkt: @dpop_jkt)

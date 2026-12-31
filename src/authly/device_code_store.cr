@@ -14,6 +14,14 @@ module Authly
     property last_polled_at : Time?
     # The owner denied the device; kept until the code expires so the device is answered `access_denied` (RFC 8628 3.5).
     property? denied : Bool = false
+    # What the token is for (RFC 8707): the resources the device asked for, or the ones whoever approved it settled on.
+    # The device may narrow them when it redeems the code, never widen them.
+    property resources : Array(String)? = nil
+    # When the token must end, set with the approval. The token then lives until this time, whatever `access_ttl` says,
+    # and comes without a refresh token: nothing outlives the approval. Nil: an ordinary token.
+    property token_expires_at : Time? = nil
+    # The thumbprint of the key the device proved to hold when it asked (RFC 9449): only a proof by it redeems the code.
+    property dpop_jkt : String? = nil
 
     def initialize(
       @device_code,
@@ -26,6 +34,9 @@ module Authly
       @user_id = nil,
       @last_polled_at = nil,
       @denied = false,
+      @resources = nil,
+      @token_expires_at = nil,
+      @dpop_jkt = nil,
     )
     end
 

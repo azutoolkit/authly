@@ -179,7 +179,9 @@ module Authly
 
     private def self.request_details(data : DeviceCodeData?) : String
       return "" unless data
-      "<p>Client: #{HTML.escape(data.client_id)}</p>\n            <p>Requested Scopes: #{HTML.escape(data.scope)}</p>"
+      lines = ["Client: #{data.client_id}", "Requested Scopes: #{data.scope}"]
+      data.resources.try { |resources| lines << "For: #{resources.join(' ')}" unless resources.empty? }
+      lines.map { |line| "<p>#{HTML.escape(line)}</p>" }.join("\n            ")
     end
 
     private def self.render_verification_page(path : String, user_code : String?, pending : DeviceCodeData?, csrf_token : String)
