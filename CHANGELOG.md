@@ -4,6 +4,8 @@
 
 ### Added
 
+- `config.introspection_username` names the person behind a token in the answer of `/oauth/introspect` (`username`,
+  RFC 7662).
 - `/oauth/device/code` takes `resource` (RFC 8707), and a `DPoP` proof that binds the device code to its key: only a
   proof by that key redeems it. A host that decides about devices itself may set `DeviceCodeData#resources` and
   `#token_expires_at` with the approval: the token is then for that resource and ends at that time, without a refresh

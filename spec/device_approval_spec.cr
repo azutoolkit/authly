@@ -96,4 +96,18 @@ describe "What a device approval says about the token" do
     status.should eq 400
     answer["error"].should eq "invalid_dpop_proof"
   end
+
+  it "is introspected with the name of the person, when the host gives one" do
+    data = Authly::DeviceCode.create_device_authorization("1", "read", [TARGET], "key-1")
+    approve(data, 1.hour.from_now)
+    token = redeem(data, dpop_jkt: "key-1").access_token
+    Authly.introspect(token)["username"]?.should be_nil
+
+    Authly.config.introspection_username = ->(subject : String) { "Ada (#{subject})".as(String?) }
+    answer = Authly.introspect(token)
+    answer["username"].should eq "Ada (test_user)"
+    answer["aud"].should eq TARGET
+  ensure
+    Authly.config.introspection_username = nil
+  end
 end

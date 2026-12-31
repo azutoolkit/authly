@@ -54,6 +54,9 @@ module Authly
     # Whether an agent may act for a person, for a subject token without a `may_act` claim (RFC 8693 token
     # exchange). Unset, nobody may: a client allowed the grant type still needs this, or `may_act` in the token.
     property may_act : Proc(MayActRequest, Bool)? = nil
+    # What introspection calls the person behind a token (`username`, RFC 7662), by the token's `sub`. Unset, or for
+    # nil, the answer has no name.
+    property introspection_username : Proc(String, String?)? = nil
     property owners : AuthorizableOwner = Owners.new
     property clients : AuthorizableClient = Clients.new
     property token_store : TokenStore = InMemoryStore.new

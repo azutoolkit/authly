@@ -21,6 +21,8 @@ module Authly
     def self.merge(answer : Hash(String, String | Int64 | Bool | JSON::Any), claims : Hash(String, JSON::Any))
       {"act", "aud", "cnf"}.each { |name| claims[name]?.try { |value| answer[name] = value } }
       answer["token_type"] = "DPoP" if DPoP.bound_key(claims)
+      claims["sub"]?.try(&.as_s?).try { |subject| Authly.config.introspection_username.try(&.call(subject)) }
+        .try { |name| answer["username"] = name }
       answer
     end
   end
