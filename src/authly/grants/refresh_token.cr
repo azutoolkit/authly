@@ -25,7 +25,7 @@ module Authly
       claims = decode_claims
       validate!(claims)
       resources
-      redeem!(claims["jti"].as_s)
+      redeem!(claims["jti"].as_s, claims["exp"]?)
       true
     end
 
@@ -104,8 +104,8 @@ module Authly
 
     # Exactly one of several presentations of a token redeems it. A second one means the token leaked
     # (or the client lost the answer): the family is revoked, so neither party keeps a working token.
-    private def redeem!(jti : String)
-      return if token_store.consume(jti)
+    private def redeem!(jti : String, exp : JSON::Any?)
+      return if TokenStore.consume(token_store, jti, exp)
       RefreshToken.revoke_family(@family)
       raise Error.invalid_grant
     end

@@ -7,6 +7,8 @@ icon: database
 
 Authly's built-in stores (`InMemoryStore`, `InMemoryStateStore`, `InMemoryChallengeStore`, `InMemoryPARStore`, `InMemoryDeviceCodeStore`, `InMemoryAttemptLimiter`) are designed for single-process development and testing. For production or multi-node deployments, implement Authly's store and model interfaces against your database and Redis.
 
+Authly calls `TokenStore#consume(id, ttl)` and `#revoke(id, ttl)` with the time a record is needed: until the token itself has expired, and a minute more. Override both, as the Redis store below does, or the set of revoked ids grows without end.
+
 {% hint style="danger" %}
 **Atomicity Requirement for Shared Stores**
 Single-use credentials (`TokenStore#consume`, `StateStore#consume`, `PARStore#consume`, `ChallengeStore#consume!`, and `AttemptLimiter#increment`) **must** be implemented as single atomic operations in Redis or SQL—never as a `valid?`/`fetch` check followed by a delete.

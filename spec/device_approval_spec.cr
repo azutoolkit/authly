@@ -36,7 +36,8 @@ describe "What a device approval says about the token" do
 
   it "makes the token end with the approval, for its resource, without a refresh token" do
     data = Authly::DeviceCode.create_device_authorization("1", "read", [TARGET])
-    approve(data, ends_at = 4.hours.from_now)
+    ends_at = 4.hours.from_now
+    approve(data, ends_at)
     options = Authly::IssuanceOptions.new("https://auth.example.com", 5.minutes.from_now, {"gty" => "device"} of String => Authly::AdditionalClaim, issue_refresh: true)
 
     token = redeem(data, options: options)

@@ -18,6 +18,7 @@ module Authly
       @challenge = ""
       @method = ""
       @jti = ""
+      @exp = nil.as(JSON::Any?)
       @user_id = ""
       @code_resources = [] of String
       @code_jkt = nil.as(String?)
@@ -50,6 +51,7 @@ module Authly
       @challenge = decoded["challenge"].as_s
       @method = decoded["method"].as_s
       @jti = decoded["jti"].as_s
+      @exp = decoded["exp"]?
       @user_id = decoded["user_id"]?.try(&.as_s) || ""
       @code_resources = Resource.split(decoded["resource"]?.try(&.as_s?))
       @code_jkt = decoded["dpop_jkt"]?.try(&.as_s).presence
@@ -84,7 +86,7 @@ module Authly
     # An authorization code is good for one redemption (RFC 6749 section 4.1.2); it is
     # consumed only once the request has passed every other check.
     private def redeem_code!
-      raise Error.invalid_grant unless Authly.config.token_store.consume(@jti)
+      raise Error.invalid_grant unless TokenStore.consume(Authly.config.token_store, @jti, @exp)
     end
 
     private def code_challenge
