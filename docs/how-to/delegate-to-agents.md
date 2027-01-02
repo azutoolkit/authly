@@ -117,7 +117,7 @@ def actor_of(token : String)
 end
 ```
 
-A JWT resource server reads the `act` claim directly. In Azu, `Azu::Auth::Principal.from_claims` turns it into an
+A JWT resource server reads the `act` claim directly. In Azu, `Azu::Auth::Identity.from_claims` turns it into an
 `Azu::Auth::Agent`, which `humans_only!` refuses and `require_delegation` asks for.
 
 ## Errors
