@@ -9,6 +9,10 @@ Authly provides two standalone `HTTP::Handler` middlewares for protecting Resour
 - `Authly::Handler::Bearer` — Validates `Authorization: Bearer <token>` and populates `context.authly_claims`.
 - `Authly::Handler::RequireScope` — Enforces required OAuth2 scopes on verified claims.
 
+{% hint style="info" %}
+**Using Azu?** You do not need these two handlers. Azu has access rules of its own (`Azu::Auth`), and Authly tells it who the caller is. [Azu::Auth and Authly](https://azutoolkit.org/docs/azu/explanation/auth-and-authly) explains what each one does, and when an app needs Authly.
+{% endhint %}
+
 ---
 
 ## 1. Mount `Bearer` & `RequireScope`
